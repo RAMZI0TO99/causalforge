@@ -1,0 +1,38 @@
+# Local-only automation, raw Devpost dumps, and machine-specific MCP/skill configs
+.local/
+.agents/plugins/
+.agents/skills/
+skills-lock.json
+
+# Secrets & environment files (AI OpenBuild rule: never commit keys or credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*token*.txt
+*secret*.json
+*api*.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Web
+node_modules/
+dist/
+build/
+.next/
+.vite/
+.turbo/
+*.tsbuildinfo
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
