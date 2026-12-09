@@ -9,9 +9,10 @@
 Turn messy real-world scenarios into executable system-dynamics simulations with live sliders, Monte Carlo ribbons, and a Red-Team AI critic.
 
 ## Links
-- **Live Demo URL (public, zero login wall):** *(Pending user approval to publish Hugging Face Docker Space)*
-- **Public Repository URL:** *(Pending user approval to publish GitHub repo)*
-- **Demo Video / Walkthrough URL:** *(Pending recording / upload)*
+- **Live Demo URL (public, zero login wall):** https://rzo0to99-causalforge.static.hf.space/
+- **Hugging Face Space Page:** https://huggingface.co/spaces/rzo0to99/causalforge
+- **Public Repository URL:** https://github.com/RAMZI0TO99/causalforge
+- **Visual Walkthrough (GIF & 720p MP4 in repo):** https://github.com/RAMZI0TO99/causalforge/blob/main/assets/demo/causalforge-walkthrough.mp4
 
 ## Built With (Tags)
 `typescript`, `react`, `vite`, `hono`, `zod`, `groq`, `system-dynamics`, `rk4`, `monte-carlo`, `svg`, `docker`, `huggingface-spaces`
@@ -78,9 +79,9 @@ AI performs **two distinct, irreplaceable roles** tightly bounded by determinist
 ## Pre-Submission Gate
 - [x] Registered for `ai-openbuild` on Devpost (verified `2026-12-09`)
 - [x] 15/15 deterministic unit/security/RK4 tests passing & `0` production npm vulnerabilities
-- [x] 5 real prototype screenshots captured & visually verified (`0` console errors, `0px` mobile overflow)
+- [x] 6 real prototype screenshots captured & visually verified (`0` console errors, `0px` mobile overflow)
 - [x] Stratified live AI benchmark executed with documented failure cases (`docs/EVALUATION.md`)
-- [ ] Public GitHub repo published (awaiting user confirmation)
-- [ ] Public Hugging Face Docker Space deployed & verified live in browser (awaiting user confirmation)
-- [ ] Walkthrough demo video recorded/uploaded (awaiting user confirmation)
-- [ ] Final Devpost project created & submitted via Devpost MCP before `2026-12-11T04:45:00Z` (awaiting user confirmation)
+- [x] Public GitHub repo published (`https://github.com/RAMZI0TO99/causalforge`)
+- [x] Public Hugging Face Static Space deployed & verified live in Chrome (`https://rzo0to99-causalforge.static.hf.space/`)
+- [x] Interactive walkthrough GIF + 720p MP4 recorded & verified (`assets/demo/causalforge-walkthrough.mp4`)
+- [ ] Final Devpost project created, gallery uploaded & submitted via Devpost MCP before `2026-12-11T04:45:00Z`

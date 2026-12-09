@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, BarChart3, Code2, Cpu, Loader2, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertCircle, BarChart3, Code2, Cpu, KeyRound, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 import { applyVerifiedPatches } from "../../engine/patch.ts";
 import type { CausalModel, Critique, PipelineTelemetry } from "../../engine/schema.ts";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../../engine/simulator.ts";
 import { verifyModel } from "../../engine/verifier.ts";
 import { PRESET_SCENARIOS, type PresetScenario } from "../../shared/presets.ts";
+import { critiqueInBrowser, synthesizeInBrowser } from "./browserAi.ts";
 import { CausalGraph } from "./components/CausalGraph.tsx";
 import { CriticPanel } from "./components/CriticPanel.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
@@ -56,8 +57,27 @@ export default function App() {
   const [isCritiquing, setIsCritiquing] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [criticError, setCriticError] = useState<string | null>(null);
+  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
+  const [byokGroqKey, setByokGroqKey] = useState<string>("");
+  const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
 
   const debounceRef = useRef<number | null>(null);
+
+  // Detect whether the Node API backend is present (vs. static Space / GitHub Pages)
+  useEffect(() => {
+    let active = true;
+    fetch("/api/health", { signal: AbortSignal.timeout(2500) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active) setBackendAvailable(Boolean(d && d.status === "ok"));
+      })
+      .catch(() => {
+        if (active) setBackendAvailable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Debounce heavy Monte Carlo + Tornado (90ms) while deterministic drag runs synchronously (<1ms)
   useEffect(() => {
@@ -160,6 +180,21 @@ export default function App() {
     setIsCritiquing(true);
     setCriticError(null);
     try {
+      if (backendAvailable === false) {
+        if (!byokGroqKey.trim()) {
+          setCriticError("Connect a free Groq API key (in-memory only) to run live Qwen 3.8 Red-Team audits on static hosting.");
+          return;
+        }
+        const direct = await critiqueInBrowser(modelToAudit, byokGroqKey.trim());
+        setCritiques(direct.critiques);
+        setTelemetry((prev) => ({
+          ...prev,
+          criticModel: direct.criticModel,
+          criticLatencyMs: direct.latencyMs,
+        }));
+        return;
+      }
+
       const res = await fetch("/api/critique", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -182,8 +217,12 @@ export default function App() {
           criticLatencyMs: data.telemetry!.latencyMs,
         }));
       }
-    } catch {
-      setCriticError("Network error contacting Red-Team Critic. Your simulation still works locally.");
+    } catch (err) {
+      setCriticError(
+        err instanceof Error
+          ? err.message
+          : "Network error contacting Red-Team Critic. Your simulation still works locally."
+      );
     } finally {
       setIsCritiquing(false);
     }
@@ -197,11 +236,34 @@ export default function App() {
       return;
     }
 
+    if (backendAvailable === false && !byokGroqKey.trim()) {
+      setShowKeyInput(true);
+      setBannerError(
+        "Static Space mode: enter a free Groq API key (kept in memory only) to compile custom prose live, or explore the 4 verified worlds & live ODE editor below."
+      );
+      return;
+    }
+
     setIsSynthesizing(true);
     setBannerError(null);
     setCriticError(null);
 
     try {
+      if (backendAvailable === false) {
+        const direct = await synthesizeInBrowser(trimmed, byokGroqKey.trim());
+        setActivePresetId(null);
+        setBaseModel(direct.model);
+        setCritiques([]);
+        setAppliedPatchIds([]);
+        setLeverOverrides({});
+        setDebouncedOverrides({});
+        setSelectedStockId(direct.model.primary_stock_id);
+        setTelemetry(direct.telemetry);
+        setRightTab("critic");
+        void fetchCritique(direct.model);
+        return;
+      }
+
       const res = await fetch("/api/synthesize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -233,9 +295,11 @@ export default function App() {
       setRightTab("critic");
 
       void fetchCritique(data.model);
-    } catch {
+    } catch (err) {
       setBannerError(
-        "Unable to reach the synthesis API. All built-in presets remain 100% interactive offline."
+        err instanceof Error
+          ? err.message
+          : "Unable to reach the synthesis API. All built-in presets remain 100% interactive offline."
       );
     } finally {
       setIsSynthesizing(false);
@@ -288,8 +352,45 @@ export default function App() {
                 {appliedPatchIds.length} Red-Team patch active
               </span>
             )}
+            {backendAvailable === false && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 26, padding: "2px 9px", fontSize: "0.76rem" }}
+                onClick={() => setShowKeyInput((v) => !v)}
+              >
+                <KeyRound size={12} aria-hidden="true" />
+                {byokGroqKey.trim() ? "Groq key connected" : "Connect Groq key"}
+              </button>
+            )}
           </div>
         </div>
+
+        {backendAvailable === false && showKeyInput && (
+          <div className="status-banner status-banner--info" style={{ marginBottom: 4 }}>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+              <label htmlFor="byok-groq-key" style={{ fontWeight: 600, fontSize: "0.84rem" }}>
+                Optional free Groq API key (browser memory only, never stored)
+              </label>
+              <input
+                id="byok-groq-key"
+                type="password"
+                className="composer-input mono-num"
+                style={{ minHeight: 34, padding: "5px 10px", fontSize: "0.82rem" }}
+                placeholder="gsk_... (free at console.groq.com)"
+                value={byokGroqKey}
+                onChange={(e) => setByokGroqKey(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowKeyInput(false)}
+            >
+              Done
+            </button>
+          </div>
+        )}
 
         <form className="composer-form" onSubmit={handleSynthesize}>
           <div className="composer-input-wrap">
@@ -481,7 +582,18 @@ export default function App() {
 
               {rightTab === "inspector" && (
                 <div role="tabpanel" id="panel-inspector" aria-labelledby="tab-inspector">
-                  <InspectorPanel model={activeModel} telemetry={telemetry} />
+                  <InspectorPanel
+                    model={activeModel}
+                    telemetry={telemetry}
+                    onUpdateStockEquation={(stockId, newEq) => {
+                      setBaseModel((prev) => ({
+                        ...prev,
+                        stocks: prev.stocks.map((s) =>
+                          s.id === stockId ? { ...s, equation: newEq } : s
+                        ),
+                      }));
+                    }}
+                  />
                 </div>
               )}
             </section>

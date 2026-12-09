@@ -1,6 +1,12 @@
 # CausalForge — Neuro-Symbolic Counterfactual System Simulator
 
 > **AI OpenBuild (Devpost)** — Turn plain-English real-world scenarios into executable, auditable System Dynamics simulations in seconds.
+>
+> **Live Interactive Demo (zero login wall):** https://rzo0to99-causalforge.static.hf.space/  
+> **Hugging Face Space:** https://huggingface.co/spaces/rzo0to99/causalforge  
+> **Walkthrough Video (720p MP4):** [`assets/demo/causalforge-walkthrough.mp4`](assets/demo/causalforge-walkthrough.mp4)
+
+![CausalForge interactive walkthrough](assets/demo/causalforge-walkthrough.gif)
 
 Instead of responding to messy policy or business questions with hand-wavy prose, **CausalForge** compiles natural language into a mathematically verified system of coupled differential equations (ODEs), solves it at 60fps in your browser with Monte Carlo uncertainty ribbons, derives the exact causal loop diagram directly from parsed equation ASTs, and deploys a second independent AI model family as an adversarial **Red-Team Critic** that audits the numerical rollout and offers verified 1-click patches.
 
@@ -22,6 +28,7 @@ Instead of responding to messy policy or business questions with hand-wavy prose
 - Desktop Workbench & Patched Counterfactual: [`assets/screenshots/02-counterfactual-and-patch.png`](assets/screenshots/02-counterfactual-and-patch.png)
 - AST-Derived Causal Loop Graph & Sensitivity Tornado: [`assets/screenshots/03-causal-graph-and-sensitivity.png`](assets/screenshots/03-causal-graph-and-sensitivity.png)
 - Verified Equations & Limitations Inspector: [`assets/screenshots/04-finals-and-equations.png`](assets/screenshots/04-finals-and-equations.png)
+- Live Custom Synthesis (`openai/gpt-oss-120b`) + Async Qwen 3.8 Red-Team Audit: [`assets/screenshots/06-live-synthesis-and-critic.png`](assets/screenshots/06-live-synthesis-and-critic.png)
 - Mobile Responsive Layout (`390×844`, `0px` overflow): [`assets/screenshots/05-workbench-mobile.png`](assets/screenshots/05-workbench-mobile.png)
 
 ---

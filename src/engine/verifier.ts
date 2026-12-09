@@ -124,8 +124,8 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
 
   // Enforce Architect vs Post-Patch array caps
   const maxStocks = options.postPatch ? 6 : 5;
-  const maxParams = options.postPatch ? 10 : 8;
-  const maxAux = options.postPatch ? 10 : 7;
+  const maxParams = options.postPatch ? 12 : 9;
+  const maxAux = options.postPatch ? 14 : 10;
   const maxLoops = options.postPatch ? 6 : 4;
   if (model.stocks.length > maxStocks) {
     errors.push(`Too many stocks (${model.stocks.length}); max allowed is ${maxStocks}`);
