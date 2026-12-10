@@ -913,6 +913,109 @@ textarea:focus-visible,
   gap: 4px;
 }
 
+.quick-tour {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent-viridian);
+  border-radius: var(--radius-sm);
+  font-size: 0.81rem;
+  color: var(--ink-secondary);
+}
+
+.quick-tour-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+}
+.quick-tour-dismiss:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.77rem;
+  color: var(--ink-muted);
+}
+
+.optimizer-bar {
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.optimizer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.optimizer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.81rem;
+  color: var(--ink-primary);
+}
+
+.btn-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(13, 114, 99, 0.45);
+  background: var(--bg-surface);
+  color: var(--accent-viridian);
+  font-family: var(--font-ui);
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-opt:hover {
+  background: var(--accent-viridian-soft);
+}
+
+.optimizer-result {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 0.76rem;
+  color: var(--accent-viridian);
+}
+
+.repair-trace {
+  padding: 7px 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent-cobalt);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+.repair-trace summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-cobalt);
+}
+
 .spin {
   animation: spin 1s linear infinite;
 }

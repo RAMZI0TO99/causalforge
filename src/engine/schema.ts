@@ -56,16 +56,16 @@ export const ParameterSchema = z
 export const AuxiliarySchema = z.object({
   id: identifierSchema,
   label: z.string().min(1).max(60),
-  unit: z.string().min(1).max(30),
+  unit: z.string().min(1).max(48),
   equation: z.string().min(1).max(300),
   description: z.string().min(1).max(240),
 });
 
 export const FeedbackLoopSchema = z.object({
-  id: z.string().min(1).max(24),
+  id: z.string().min(1).max(48),
   name: z.string().min(1).max(80),
   type: z.enum(["reinforcing", "balancing"]),
-  nodes: z.array(z.string().min(1).max(32)).min(2).max(8),
+  nodes: z.array(z.string().min(1).max(32)).min(1).max(8),
   explanation: z.string().min(1).max(280),
 });
 
@@ -87,7 +87,7 @@ export const CausalModelSchema = z.object({
   stocks: z.array(StockSchema).min(2).max(6),
   parameters: z.array(ParameterSchema).min(2).max(12),
   auxiliaries: z.array(AuxiliarySchema).max(14).default([]),
-  feedback_loops: z.array(FeedbackLoopSchema).min(1).max(6),
+  feedback_loops: z.array(FeedbackLoopSchema).min(0).max(6),
   edge_rationales: z.array(EdgeRationaleSchema).max(40).optional().default([]),
   assumptions: z.array(z.string().min(2).max(240)).min(1).max(8),
   known_limitations: z.array(z.string().min(2).max(240)).min(1).max(8),
@@ -111,7 +111,7 @@ export const ModelPatchSchema = z.object({
 });
 
 export const CritiqueSchema = z.object({
-  id: z.string().min(1).max(32),
+  id: z.string().min(1).max(64),
   severity: z.enum(["high", "medium", "low"]),
   category: z.enum([
     "missing_feedback_loop",
@@ -119,10 +119,10 @@ export const CritiqueSchema = z.object({
     "boundary_failure",
     "delay_or_unit_gap",
   ]),
-  title: z.string().min(3).max(90),
-  explanation: z.string().min(10).max(420),
-  failure_scenario: z.string().min(5).max(280),
-  patch_summary: z.string().max(180).optional().nullable(),
+  title: z.string().min(3).max(140),
+  explanation: z.string().min(10).max(700),
+  failure_scenario: z.string().min(5).max(420),
+  patch_summary: z.string().max(320).optional().nullable(),
   patch: ModelPatchSchema.optional().nullable(),
 });
 
@@ -139,7 +139,7 @@ export interface DerivedEdge {
   target: string;
   sourceKind: "stock" | "auxiliary" | "parameter";
   targetKind: "stock" | "auxiliary";
-  polarity: "+" | "-";
+  polarity: "+" | "-" | "0";
   strength: number;
   rationale: string;
 }
@@ -148,9 +148,13 @@ export interface PipelineTelemetry {
   architectModel: string;
   criticModel?: string;
   repairAttempts: number;
+  repairDiagnostics?: string[];
+  criticRepairAttempts?: number;
+  verifiedPatches?: number;
+  strippedInvalidPatches?: number;
   latencyMs: number;
   criticLatencyMs?: number;
   cached: boolean;
-  source: "live" | "preset" | "cache";
+  source: "live" | "preset" | "recorded_live" | "cache";
   warnings: string[];
 }

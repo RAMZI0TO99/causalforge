@@ -1,10 +1,13 @@
-import { RotateCcw, Sliders } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, RotateCcw, Sliders, Zap } from "lucide-react";
 import type { Parameter } from "../../../engine/schema.ts";
 
 interface Props {
   parameters: Parameter[];
   baseParamIds: Set<string>;
   overrides: Record<string, number>;
+  selectedStockLabel: string;
+  lastOptSummary: string | null;
+  onOptimize: (goal: "maximize" | "minimize") => void;
   onChangeLever: (id: string, value: number) => void;
   onResetLevers: () => void;
 }
@@ -13,6 +16,9 @@ export function PolicyLevers({
   parameters,
   baseParamIds,
   overrides,
+  selectedStockLabel,
+  lastOptSummary,
+  onOptimize,
   onChangeLever,
   onResetLevers,
 }: Props) {
@@ -38,6 +44,41 @@ export function PolicyLevers({
         </button>
       </div>
 
+      {/* Deterministic <25ms Policy Goal-Seek Optimizer (zero LLM tokens) */}
+      <div className="optimizer-bar">
+        <div className="optimizer-head">
+          <span className="optimizer-label">
+            <Zap size={13} aria-hidden="true" />
+            Auto-optimize <strong>{selectedStockLabel}</strong>
+          </span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn-opt"
+              title="Run instant local search (~15ms, 130+ RK4 rollouts) to find lever settings that maximize this metric"
+              onClick={() => onOptimize("maximize")}
+            >
+              <ArrowUpRight size={13} aria-hidden="true" />
+              Maximize
+            </button>
+            <button
+              type="button"
+              className="btn-opt"
+              title="Run instant local search (~15ms, 130+ RK4 rollouts) to find lever settings that minimize this metric"
+              onClick={() => onOptimize("minimize")}
+            >
+              <ArrowDownRight size={13} aria-hidden="true" />
+              Minimize
+            </button>
+          </div>
+        </div>
+        {lastOptSummary && (
+          <div className="optimizer-result mono-num" role="status" aria-live="polite">
+            {lastOptSummary}
+          </div>
+        )}
+      </div>
+
       <div className="lever-list">
         {parameters.map((p) => {
           const val = overrides[p.id] !== undefined ? overrides[p.id] : p.value;
@@ -51,7 +92,7 @@ export function PolicyLevers({
               <div className="lever-top">
                 <label htmlFor={inputId} className="lever-name">
                   <span>{p.label}</span>
-                  {fromPatch && <span className="lever-tag-new">Critic patch</span>}
+                  {fromPatch && <span className="lever-tag-new">Added by Critic</span>}
                 </label>
                 <span className="lever-val">
                   {Number(val.toFixed(3))} {p.unit}
@@ -79,8 +120,12 @@ export function PolicyLevers({
 
               <div id={`${inputId}-desc`} className="lever-meta">
                 <span>{p.description}</span>
-                <span className="mono-num">
-                  ±{Math.round(p.uncertainty_pct * 100)}%
+                <span
+                  className="mono-num"
+                  style={{ whiteSpace: "nowrap" }}
+                  title="Input uncertainty range used for the 80% Monte Carlo confidence band"
+                >
+                  ±{Math.round(p.uncertainty_pct * 100)}% range
                 </span>
               </div>
             </div>

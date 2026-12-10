@@ -11,7 +11,9 @@ import {
   Loader2,
   ShieldAlert,
   Sparkles,
+  X,
 } from "lucide-react";
+import { optimizePolicy } from "../../engine/optimizer.ts";
 import { applyVerifiedPatches } from "../../engine/patch.ts";
 import type { CausalModel, Critique, PipelineTelemetry } from "../../engine/schema.ts";
 import {
@@ -27,7 +29,7 @@ import { critiqueInBrowser, synthesizeInBrowser } from "./browserAi.ts";
 import { CausalGraph } from "./components/CausalGraph.tsx";
 import { CriticPanel } from "./components/CriticPanel.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
-import { EvalModal } from "./components/EvalModal.tsx";
+import { EvalModal, LATEST_EVAL_SUMMARY } from "./components/EvalModal.tsx";
 import { InspectorPanel } from "./components/InspectorPanel.tsx";
 import { PolicyLevers } from "./components/PolicyLevers.tsx";
 import { SensitivityTornado } from "./components/SensitivityTornado.tsx";
@@ -35,10 +37,32 @@ import { TrajectoryChart, type PinnedSnapshot } from "./components/TrajectoryCha
 
 type RightTab = "critic" | "sensitivity" | "inspector";
 
-function initTelemetry(): PipelineTelemetry {
+// Optional external stateless API endpoint (e.g., Cloudflare Worker backing static HF Space)
+const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || "")
+  .trim()
+  .replace(/\/$/, "");
+
+function apiUrl(route: string): string {
+  return API_BASE ? `${API_BASE}${route}` : route;
+}
+
+function isStaticOnlyHost(): boolean {
+  if (API_BASE) return false;
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith(".static.hf.space") || host.endsWith(".github.io");
+}
+
+function formatDomain(raw: string): string {
+  return raw
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function initTelemetry(liveReady: boolean): PipelineTelemetry {
   return {
-    architectModel: "Verified preset (live GPT-OSS-120B ready)",
-    criticModel: "Pre-verified audit (live Qwen 3.8 27B ready)",
+    architectModel: liveReady ? "Curated world (live GPT-OSS-120B ready)" : "Curated world",
+    criticModel: liveReady ? "Pre-verified audit (live Qwen 3.8 27B ready)" : "Pre-verified audit",
     repairAttempts: 0,
     latencyMs: 0,
     cached: true,
@@ -53,24 +77,63 @@ interface ShareState {
   patches: string[];
 }
 
-function parseHashState(): ShareState | null {
+// UTF-8 safe base64url encoding/decoding for shareable URL hashes
+function encodeShareState(state: ShareState): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(state));
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeShareState(raw: string): ShareState | null {
   try {
-    const hash = window.location.hash;
-    if (!hash.startsWith("#s=")) return null;
-    const raw = decodeURIComponent(hash.slice(3));
-    const parsed = JSON.parse(atob(raw)) as Partial<ShareState>;
+    const normalized = raw.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<ShareState>;
     if (typeof parsed.id === "string") {
       return {
         id: parsed.id,
         levers: parsed.levers && typeof parsed.levers === "object" ? parsed.levers : {},
-        patches: Array.isArray(parsed.patches) ? parsed.patches.filter((x) => typeof x === "string") : [],
+        patches: Array.isArray(parsed.patches)
+          ? parsed.patches.filter((x) => typeof x === "string")
+          : [],
       };
     }
   } catch {
-    // Ignore malformed hash cleanly
+    // Fallback for legacy encodeURIComponent(btoa(...)) links
+    try {
+      const parsed = JSON.parse(atob(decodeURIComponent(raw))) as Partial<ShareState>;
+      if (typeof parsed.id === "string") {
+        return {
+          id: parsed.id,
+          levers: parsed.levers && typeof parsed.levers === "object" ? parsed.levers : {},
+          patches: Array.isArray(parsed.patches)
+            ? parsed.patches.filter((x) => typeof x === "string")
+            : [],
+        };
+      }
+    } catch {
+      return null;
+    }
   }
   return null;
 }
+
+function parseHashState(): ShareState | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash;
+  if (!hash.startsWith("#s=")) return null;
+  return decodeShareState(hash.slice(3));
+}
+
+const FALLBACK_VERIFIED = (() => {
+  const res = verifyModel(PRESET_SCENARIOS[0].model, { postPatch: true });
+  if (!res.ok) throw new Error("Built-in fallback preset invalid");
+  return res;
+})();
 
 export default function App() {
   const initialPreset = PRESET_SCENARIOS[0];
@@ -80,7 +143,13 @@ export default function App() {
   const [baseModel, setBaseModel] = useState<CausalModel>(initialPreset.model);
   const [critiques, setCritiques] = useState<Critique[]>(initialPreset.critiques);
   const [appliedPatchIds, setAppliedPatchIds] = useState<string[]>([]);
-  const [telemetry, setTelemetry] = useState<PipelineTelemetry>(() => initTelemetry());
+  // Separate manual equation edits applied AFTER patches so editing with active patches never causes WSOD
+  const [manualEquationOverrides, setManualEquationOverrides] = useState<Record<string, string>>(
+    {}
+  );
+  const [telemetry, setTelemetry] = useState<PipelineTelemetry>(() =>
+    initTelemetry(!isStaticOnlyHost())
+  );
 
   const [selectedStockId, setSelectedStockId] = useState<string>(
     initialPreset.model.primary_stock_id
@@ -90,21 +159,29 @@ export default function App() {
   const [rightTab, setRightTab] = useState<RightTab>("critic");
   const [sensitivityMode, setSensitivityMode] = useState<"auto" | "final" | "peak">("auto");
   const [pinnedSnapshot, setPinnedSnapshot] = useState<PinnedSnapshot | null>(null);
+  const [lastOptSummary, setLastOptSummary] = useState<string | null>(null);
 
   const [scrubIndex, setScrubIndex] = useState<number>(9999);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [evalOpen, setEvalOpen] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [showQuickTour, setShowQuickTour] = useState<boolean>(true);
 
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [isCritiquing, setIsCritiquing] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [criticError, setCriticError] = useState<string | null>(null);
-  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
+  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(() =>
+    isStaticOnlyHost() ? false : null
+  );
   const [byokGroqKey, setByokGroqKey] = useState<string>("");
   const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
+  const [showByokFallbackBtn, setShowByokFallbackBtn] = useState<boolean>(false);
 
   const debounceRef = useRef<number | null>(null);
+  // Monotonic sequence token + AbortController prevent stale async Critic/Synthesize responses after world switch
+  const worldSeqRef = useRef<number>(0);
+  const critiqueAbortRef = useRef<AbortController | null>(null);
 
   // Restore shared permalink state (#s=...) on mount if valid
   useEffect(() => {
@@ -136,13 +213,22 @@ export default function App() {
     }
   }, []);
 
-  // Detect whether the Node API backend is present (vs. static Space / GitHub Pages)
+  // Probe backend API health (skipped cleanly on static-only hosts when VITE_API_BASE is unset to avoid 404 console spam)
   useEffect(() => {
+    if (isStaticOnlyHost()) {
+      setBackendAvailable(false);
+      return;
+    }
     let active = true;
-    fetch("/api/health", { signal: AbortSignal.timeout(2500) })
+    fetch(apiUrl("/api/health"), { signal: AbortSignal.timeout(4000) })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (active) setBackendAvailable(Boolean(d && d.status === "ok"));
+      .then((d: { status?: string; groqConfigured?: boolean } | null) => {
+        if (!active) return;
+        const ok = Boolean(d && d.status === "ok" && d.groqConfigured !== false);
+        setBackendAvailable(ok);
+        setTelemetry((prev) =>
+          prev.source === "preset" ? initTelemetry(ok) : prev
+        );
       })
       .catch(() => {
         if (active) setBackendAvailable(false);
@@ -163,10 +249,17 @@ export default function App() {
     };
   }, [leverOverrides]);
 
+  // Abort any in-flight request on unmount
+  useEffect(() => {
+    return () => {
+      critiqueAbortRef.current?.abort();
+    };
+  }, []);
+
+  // Safe verification without uncaught throws (never produces WSOD)
   const baseVerified = useMemo(() => {
     const res = verifyModel(baseModel, { postPatch: true });
-    if (!res.ok) throw new Error(res.errors.join("; "));
-    return res;
+    return res.ok ? res : FALLBACK_VERIFIED;
   }, [baseModel]);
 
   const activePatches = useMemo(
@@ -177,11 +270,26 @@ export default function App() {
     [appliedPatchIds, critiques]
   );
 
-  const activeVerified = useMemo(() => {
+  const patchedVerified = useMemo(() => {
     if (activePatches.length === 0) return baseVerified;
     const patched = applyVerifiedPatches(baseModel, activePatches);
     return patched.ok ? patched : baseVerified;
   }, [baseModel, baseVerified, activePatches]);
+
+  const activeVerified = useMemo(() => {
+    const editKeys = Object.keys(manualEquationOverrides);
+    if (editKeys.length === 0) return patchedVerified;
+    const candidate: CausalModel = {
+      ...patchedVerified.model,
+      stocks: patchedVerified.model.stocks.map((s) =>
+        manualEquationOverrides[s.id] !== undefined
+          ? { ...s, equation: manualEquationOverrides[s.id] }
+          : s
+      ),
+    };
+    const verified = verifyModel(candidate, { postPatch: true });
+    return verified.ok ? verified : patchedVerified;
+  }, [patchedVerified, manualEquationOverrides]);
 
   const conflictingPatchIds = useMemo(() => {
     const conflicts = new Set<string>();
@@ -196,6 +304,11 @@ export default function App() {
 
   const activeModel = activeVerified.model;
   const activeBaseline = activeVerified.baseline;
+  const safeSelectedStockId = activeModel.stocks.some((s) => s.id === selectedStockId)
+    ? selectedStockId
+    : activeModel.primary_stock_id;
+  const selectedStock =
+    activeModel.stocks.find((s) => s.id === safeSelectedStockId) ?? activeModel.stocks[0];
 
   const intervention = useMemo(
     () => runDeterministic(activeVerified.compiled, leverOverrides),
@@ -205,7 +318,6 @@ export default function App() {
   const maxStepIdx = Math.max(0, intervention.times.length - 1);
   const clampedScrub = Math.max(0, Math.min(maxStepIdx, scrubIndex));
 
-  // Synced timeline playback loop (respects reduced motion via step size)
   useEffect(() => {
     if (!isPlaying) return;
     const stepJump = Math.max(1, Math.round(maxStepIdx / 60));
@@ -227,20 +339,28 @@ export default function App() {
     [activeVerified.compiled, debouncedOverrides]
   );
 
+  // Sync Sensitivity Tornado AND Divergence summary with the user's selected stock pill!
   const sensitivity = useMemo(
     () =>
       runSensitivity(
         activeVerified.compiled,
         debouncedOverrides,
-        activeModel.primary_stock_id,
+        safeSelectedStockId,
         sensitivityMode
       ),
-    [activeVerified.compiled, debouncedOverrides, activeModel.primary_stock_id, sensitivityMode]
+    [activeVerified.compiled, debouncedOverrides, safeSelectedStockId, sensitivityMode]
   );
 
   const divergence = useMemo(
-    () => summarizeDivergence(activeModel, activeBaseline, intervention, leverOverrides),
-    [activeModel, activeBaseline, intervention, leverOverrides]
+    () =>
+      summarizeDivergence(
+        activeModel,
+        activeBaseline,
+        intervention,
+        leverOverrides,
+        safeSelectedStockId
+      ),
+    [activeModel, activeBaseline, intervention, leverOverrides, safeSelectedStockId]
   );
 
   const baseParamIds = useMemo(
@@ -251,10 +371,16 @@ export default function App() {
   const hasLeversChanged = divergence.changedLevers.length > 0;
 
   const resetInteractionState = (primaryStockId: string) => {
+    critiqueAbortRef.current?.abort();
+    critiqueAbortRef.current = null;
+    worldSeqRef.current += 1;
+
     setAppliedPatchIds([]);
+    setManualEquationOverrides({});
     setLeverOverrides({});
     setDebouncedOverrides({});
     setPinnedSnapshot(null);
+    setLastOptSummary(null);
     setSelectedStockId(primaryStockId);
     setScrubIndex(9999);
     setIsPlaying(false);
@@ -268,7 +394,7 @@ export default function App() {
     setPromptInput(preset.prompt);
     setBaseModel(preset.model);
     setCritiques(preset.critiques);
-    setTelemetry(initTelemetry());
+    setTelemetry(initTelemetry(Boolean(backendAvailable)));
     resetInteractionState(preset.model.primary_stock_id);
   };
 
@@ -277,7 +403,10 @@ export default function App() {
     setPromptInput(world.prompt);
     setBaseModel(world.model);
     setCritiques(world.critiques);
-    setTelemetry(world.capturedTelemetry);
+    setTelemetry({
+      ...world.capturedTelemetry,
+      source: "recorded_live",
+    });
     resetInteractionState(world.model.primary_stock_id);
   };
 
@@ -288,50 +417,90 @@ export default function App() {
       levers: leverOverrides,
       patches: appliedPatchIds,
     };
-    const encoded = encodeURIComponent(btoa(JSON.stringify(payload)));
+    const encoded = encodeShareState(payload);
     const url = `${window.location.origin}${window.location.pathname}#s=${encoded}`;
     window.history.replaceState(null, "", `#s=${encoded}`);
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      // Hash is still updated in address bar cleanly
+      // Hash is still updated cleanly
     }
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const fetchCritique = async (modelToAudit: CausalModel) => {
+  const handleOptimize = (goal: "maximize" | "minimize") => {
+    // Auto-pin the pre-optimization trajectory so the user immediately sees the before vs. after jump
+    setPinnedSnapshot({
+      label: hasLeversChanged ? "Before auto-optimize" : "Baseline (pre-optimize)",
+      result: intervention,
+    });
+    const metric = sensitivityMode === "peak" ? "peak" : "final";
+    const res = optimizePolicy(activeVerified.compiled, leverOverrides, {
+      stockId: safeSelectedStockId,
+      goal,
+      metric,
+    });
+    setLeverOverrides(res.overrides);
+    setDebouncedOverrides(res.overrides);
+    const sign = res.delta >= 0 ? "+" : "";
+    setLastOptSummary(
+      `Optimized ${selectedStock.label} (${goal} ${metric}) in ${res.durationMs}ms across ${res.evaluations} RK4 runs: ${res.baseOutcome.toFixed(1)} → ${res.bestOutcome.toFixed(1)} ${selectedStock.unit} (${sign}${res.deltaPct.toFixed(1)}%).`
+    );
+  };
+
+  const fetchCritique = async (modelToAudit: CausalModel, seqToken: number) => {
+    critiqueAbortRef.current?.abort();
+    const controller = new AbortController();
+    critiqueAbortRef.current = controller;
+
     setIsCritiquing(true);
     setCriticError(null);
     try {
-      if (backendAvailable === false) {
+      const useBrowserByok = backendAvailable === false || Boolean(byokGroqKey.trim() && showByokFallbackBtn);
+      if (useBrowserByok) {
         if (!byokGroqKey.trim()) {
-          setCriticError(
-            "Connect a free Groq API key (in-memory only) to run live Qwen 3.8 Red-Team audits on static hosting."
-          );
+          if (seqToken === worldSeqRef.current) {
+            setCriticError(
+              "Live API is offline on this host. Connect a free Groq API key (in-memory only) to run live Qwen 3.8 Red-Team audits."
+            );
+          }
           return;
         }
-        const direct = await critiqueInBrowser(modelToAudit, byokGroqKey.trim());
+        const direct = await critiqueInBrowser(modelToAudit, byokGroqKey.trim(), controller.signal);
+        if (seqToken !== worldSeqRef.current) return;
         setCritiques(direct.critiques);
         setTelemetry((prev) => ({
           ...prev,
           criticModel: direct.criticModel,
           criticLatencyMs: direct.latencyMs,
+          criticRepairAttempts: direct.criticRepairAttempts,
+          verifiedPatches: direct.verifiedPatches,
+          strippedInvalidPatches: direct.strippedInvalidPatches,
         }));
         return;
       }
 
-      const res = await fetch("/api/critique", {
+      const res = await fetch(apiUrl("/api/critique"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: modelToAudit }),
+        signal: controller.signal,
       });
       const data = (await res.json()) as {
         critiques?: Critique[];
-        telemetry?: { criticModel: string; latencyMs: number };
-        error?: { message: string };
+        telemetry?: {
+          criticModel: string;
+          latencyMs: number;
+          criticRepairAttempts?: number;
+          verifiedPatches?: number;
+          strippedInvalidPatches?: number;
+        };
+        error?: { code?: string; message: string };
       };
+      if (seqToken !== worldSeqRef.current) return;
       if (!res.ok) {
+        if (res.status === 429) setShowByokFallbackBtn(true);
         setCriticError(data.error?.message ?? "Red-Team audit unavailable right now.");
         return;
       }
@@ -341,16 +510,23 @@ export default function App() {
           ...prev,
           criticModel: data.telemetry!.criticModel,
           criticLatencyMs: data.telemetry!.latencyMs,
+          criticRepairAttempts: data.telemetry!.criticRepairAttempts,
+          verifiedPatches: data.telemetry!.verifiedPatches,
+          strippedInvalidPatches: data.telemetry!.strippedInvalidPatches,
         }));
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seqToken !== worldSeqRef.current) return;
       setCriticError(
         err instanceof Error
           ? err.message
           : "Network error contacting Red-Team Critic. Your simulation still works locally."
       );
     } finally {
-      setIsCritiquing(false);
+      if (seqToken === worldSeqRef.current) {
+        setIsCritiquing(false);
+      }
     }
   };
 
@@ -362,10 +538,13 @@ export default function App() {
       return;
     }
 
+    const useBrowserByok =
+      backendAvailable === false || Boolean(byokGroqKey.trim() && showByokFallbackBtn);
+
     if (backendAvailable === false && !byokGroqKey.trim()) {
       setShowKeyInput(true);
       setBannerError(
-        "Static Space mode: enter a free Groq API key (kept in memory only) to compile custom prose live, or load any of the 6 verified & live-AI worlds below."
+        "Static offline mode: enter a free Groq API key (browser memory only) to compile custom prose live, or explore the 6 curated & recorded AI worlds below."
       );
       return;
     }
@@ -375,19 +554,20 @@ export default function App() {
     setCriticError(null);
 
     try {
-      if (backendAvailable === false) {
+      if (useBrowserByok) {
         const direct = await synthesizeInBrowser(trimmed, byokGroqKey.trim());
         setActiveWorldId(null);
         setBaseModel(direct.model);
         setCritiques([]);
         resetInteractionState(direct.model.primary_stock_id);
+        const seq = worldSeqRef.current;
         setTelemetry(direct.telemetry);
         setRightTab("critic");
-        void fetchCritique(direct.model);
+        void fetchCritique(direct.model, seq);
         return;
       }
 
-      const res = await fetch("/api/synthesize", {
+      const res = await fetch(apiUrl("/api/synthesize"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: trimmed }),
@@ -399,9 +579,10 @@ export default function App() {
       };
 
       if (!res.ok || !data.model) {
+        if (res.status === 429) setShowByokFallbackBtn(true);
         setBannerError(
           data.error?.message ??
-            "Could not synthesize a valid simulation model. Try refining the scenario or pick a preset."
+            "Could not build a valid simulation model. Try refining the scenario or pick a sample world."
         );
         return;
       }
@@ -410,10 +591,11 @@ export default function App() {
       setBaseModel(data.model);
       setCritiques([]);
       resetInteractionState(data.model.primary_stock_id);
+      const seq = worldSeqRef.current;
       if (data.telemetry) setTelemetry(data.telemetry);
       setRightTab("critic");
 
-      void fetchCritique(data.model);
+      void fetchCritique(data.model, seq);
     } catch (err) {
       setBannerError(
         err instanceof Error
@@ -426,10 +608,9 @@ export default function App() {
   };
 
   const handleTogglePatch = (critiqueId: string) => {
+    setLastOptSummary(null);
     setAppliedPatchIds((prev) =>
-      prev.includes(critiqueId)
-        ? prev.filter((id) => id !== critiqueId)
-        : [...prev, critiqueId]
+      prev.includes(critiqueId) ? prev.filter((id) => id !== critiqueId) : [...prev, critiqueId]
     );
   };
 
@@ -441,11 +622,27 @@ export default function App() {
     const label =
       divergence.changedLevers.length > 0
         ? `Pinned (${divergence.changedLevers[0].label}=${divergence.changedLevers[0].to})`
-        : "Pinned Baseline";
+        : appliedPatchIds.length > 0
+          ? `Pinned (${appliedPatchIds.length} patch active)`
+          : "Pinned Baseline";
     setPinnedSnapshot({ label, result: intervention });
   };
 
   const appliedPatchSet = useMemo(() => new Set(appliedPatchIds), [appliedPatchIds]);
+  const manualEditCount = Object.keys(manualEquationOverrides).length;
+
+  const statusPillText = (() => {
+    if (telemetry.source === "live") {
+      return `Live AI · ${telemetry.architectModel} (${(telemetry.latencyMs / 1000).toFixed(1)}s)`;
+    }
+    if (telemetry.source === "recorded_live") {
+      return `Recorded AI run · ${telemetry.architectModel} (${(telemetry.latencyMs / 1000).toFixed(1)}s)`;
+    }
+    if (telemetry.source === "cache") {
+      return `Cached AI run · ${telemetry.architectModel}`;
+    }
+    return backendAvailable ? "Curated world · Live AI ready" : "Curated world";
+  })();
 
   return (
     <div className="app-shell">
@@ -458,7 +655,7 @@ export default function App() {
           <div className="brand-title-group">
             <h1 className="brand-title">CausalForge</h1>
             <p className="brand-subtitle">
-              Compile plain-English scenarios into verifiable system-dynamics simulations
+              Turn plain-English scenarios into live, verifiable what-if simulations
             </p>
           </div>
 
@@ -467,18 +664,23 @@ export default function App() {
               className={`telemetry-pill ${telemetry.source === "live" ? "telemetry-pill--live" : ""}`}
             >
               <Cpu size={13} aria-hidden="true" />
-              {telemetry.source === "live"
-                ? `Live AI (${telemetry.architectModel}, ${telemetry.latencyMs}ms)`
-                : telemetry.source === "cache"
-                  ? "Cached live model"
-                  : "Verified preset"}
+              {statusPillText}
             </span>
             {telemetry.repairAttempts > 0 && (
-              <span className="telemetry-pill">AST self-repair: {telemetry.repairAttempts}</span>
+              <span
+                className="telemetry-pill telemetry-pill--patch"
+                title={
+                  telemetry.repairDiagnostics?.join(" | ") ??
+                  "Deterministic verifier caught and repaired math errors automatically"
+                }
+              >
+                Auto-fixed {telemetry.repairAttempts} math error
+                {telemetry.repairAttempts > 1 ? "s" : ""}
+              </span>
             )}
             {appliedPatchIds.length > 0 && (
               <span className="telemetry-pill telemetry-pill--patch">
-                {appliedPatchIds.length} Red-Team patch active
+                {appliedPatchIds.length} Critic fix{appliedPatchIds.length > 1 ? "es" : ""} active
               </span>
             )}
             <button
@@ -488,7 +690,7 @@ export default function App() {
               onClick={() => setEvalOpen(true)}
             >
               <FlaskConical size={12} aria-hidden="true" />
-              AI Eval (8/10)
+              Benchmark ({LATEST_EVAL_SUMMARY.passed}/{LATEST_EVAL_SUMMARY.total})
             </button>
             {activeWorldId && (
               <button
@@ -510,7 +712,7 @@ export default function App() {
                 )}
               </button>
             )}
-            {backendAvailable === false && (
+            {(backendAvailable === false || showByokFallbackBtn) && (
               <button
                 type="button"
                 className="btn-secondary"
@@ -518,21 +720,30 @@ export default function App() {
                 onClick={() => setShowKeyInput((v) => !v)}
               >
                 <KeyRound size={12} aria-hidden="true" />
-                {byokGroqKey.trim() ? "Groq key connected" : "Connect Groq key"}
+                {byokGroqKey.trim() ? "Groq key connected" : "Own Groq key"}
               </button>
             )}
           </div>
         </div>
 
-        {backendAvailable === false && showKeyInput && (
-          <div className="status-banner status-banner--info" style={{ marginBottom: 4 }}>
+        {(backendAvailable === false || showByokFallbackBtn) && showKeyInput && (
+          <form
+            className="status-banner status-banner--info"
+            style={{ marginBottom: 4 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setShowKeyInput(false);
+            }}
+          >
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
               <label htmlFor="byok-groq-key" style={{ fontWeight: 600, fontSize: "0.84rem" }}>
-                Optional free Groq API key (browser memory only, never stored)
+                Optional personal Groq API key (browser memory only, never saved or sent to third
+                parties)
               </label>
               <input
                 id="byok-groq-key"
                 type="password"
+                autoComplete="off"
                 className="composer-input mono-num"
                 style={{ minHeight: 34, padding: "5px 10px", fontSize: "0.82rem" }}
                 placeholder="gsk_... (free at console.groq.com)"
@@ -540,14 +751,10 @@ export default function App() {
                 onChange={(e) => setByokGroqKey(e.target.value)}
               />
             </div>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setShowKeyInput(false)}
-            >
+            <button type="submit" className="btn-secondary">
               Done
             </button>
-          </div>
+          </form>
         )}
 
         <form className="composer-form" onSubmit={handleSynthesize}>
@@ -560,7 +767,7 @@ export default function App() {
               rows={2}
               className="composer-input"
               maxLength={1200}
-              placeholder="Describe any dynamic system (e.g., What happens when a campus dining hall adds off-peak discounts?)"
+              placeholder="Describe any dynamic system (e.g., What happens when a campus dining hall adds off-peak meal discounts?)"
               value={promptInput}
               onChange={(e) => setPromptInput(e.target.value)}
               onKeyDown={(e) => {
@@ -575,7 +782,7 @@ export default function App() {
             {isSynthesizing ? (
               <>
                 <Loader2 size={16} className="spin" aria-hidden="true" />
-                Compiling ODEs…
+                Building model…
               </>
             ) : (
               <>
@@ -586,8 +793,8 @@ export default function App() {
           </button>
         </form>
 
-        <div className="preset-row" role="group" aria-label="Sample scenarios and live AI compiled worlds">
-          <span className="preset-label">Sample worlds:</span>
+        <div className="preset-row" role="group" aria-label="Curated and recorded AI worlds">
+          <span className="preset-label">Curated worlds:</span>
           {PRESET_SCENARIOS.map((preset) => (
             <button
               key={preset.id}
@@ -599,6 +806,9 @@ export default function App() {
               {preset.chipLabel}
             </button>
           ))}
+          <span className="preset-label" style={{ marginLeft: 4 }}>
+            Unedited AI runs:
+          </span>
           {LIVE_COMPILED_WORLDS.map((w) => (
             <button
               key={w.id}
@@ -616,6 +826,25 @@ export default function App() {
             </button>
           ))}
         </div>
+
+        {showQuickTour && (
+          <div className="quick-tour">
+            <span>
+              <strong>Try in 15s:</strong> 1) Type any real-world scenario above &amp; click{" "}
+              <em>Build model</em> — 2) Drag a lever or click <em>Auto-optimize</em> — 3) Click{" "}
+              <em>Apply fix</em> in <strong>Red-Team Critic</strong> to patch missing feedback loops
+              live.
+            </span>
+            <button
+              type="button"
+              className="quick-tour-dismiss"
+              aria-label="Dismiss quick guide"
+              onClick={() => setShowQuickTour(false)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </header>
 
       {bannerError && (
@@ -639,18 +868,31 @@ export default function App() {
           <div>
             <h2 className="world-title">{activeModel.title}</h2>
             <p className="world-summary">{activeModel.summary}</p>
+            {telemetry.repairDiagnostics && telemetry.repairDiagnostics.length > 0 && (
+              <details className="repair-trace" style={{ marginTop: 6 }}>
+                <summary>
+                  Compiler verified equations after auto-fixing {telemetry.repairDiagnostics.length}{" "}
+                  first-pass error(s) — inspect trace
+                </summary>
+                <ul className="inspector-list" style={{ marginTop: 4 }}>
+                  {telemetry.repairDiagnostics.map((d, i) => (
+                    <li key={i}>{d}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
           <span className="world-domain-tag">
-            {activeModel.domain} / {activeModel.horizon} {activeModel.time_unit}
+            {formatDomain(activeModel.domain)} · {activeModel.horizon} {activeModel.time_unit}
           </span>
         </div>
 
         <div className="workbench-grid">
           <div className="left-column">
-            <ErrorBoundary label="Trajectory chart">
+            <ErrorBoundary label="What-if forecast chart">
               <TrajectoryChart
                 model={activeModel}
-                selectedStockId={selectedStockId}
+                selectedStockId={safeSelectedStockId}
                 onSelectStock={setSelectedStockId}
                 baseline={activeBaseline}
                 intervention={intervention}
@@ -681,7 +923,7 @@ export default function App() {
                 model={activeModel}
                 derivedEdges={activeVerified.derivedEdges}
                 intervention={intervention}
-                selectedStockId={selectedStockId}
+                selectedStockId={safeSelectedStockId}
                 onSelectStock={setSelectedStockId}
                 scrubIndex={clampedScrub}
               />
@@ -693,10 +935,15 @@ export default function App() {
               parameters={activeModel.parameters}
               baseParamIds={baseParamIds}
               overrides={leverOverrides}
-              onChangeLever={(id, value) =>
-                setLeverOverrides((prev) => ({ ...prev, [id]: value }))
-              }
+              selectedStockLabel={selectedStock.label}
+              lastOptSummary={lastOptSummary}
+              onOptimize={handleOptimize}
+              onChangeLever={(id, value) => {
+                setLastOptSummary(null);
+                setLeverOverrides((prev) => ({ ...prev, [id]: value }));
+              }}
               onResetLevers={() => {
+                setLastOptSummary(null);
                 setLeverOverrides({});
                 setDebouncedOverrides({});
               }}
@@ -739,7 +986,7 @@ export default function App() {
                   onClick={() => setRightTab("inspector")}
                 >
                   <Code2 size={15} aria-hidden="true" />
-                  Equations & limits
+                  Equations &amp; limits
                 </button>
               </div>
 
@@ -753,7 +1000,7 @@ export default function App() {
                     error={criticError}
                     criticModel={telemetry.criticModel}
                     onTogglePatch={handleTogglePatch}
-                    onRetryCritique={() => void fetchCritique(baseModel)}
+                    onRetryCritique={() => void fetchCritique(baseModel, worldSeqRef.current)}
                   />
                 </div>
               )}
@@ -763,7 +1010,6 @@ export default function App() {
                   <SensitivityTornado
                     model={activeModel}
                     sensitivity={sensitivity}
-                    mode={sensitivityMode}
                     onChangeMode={setSensitivityMode}
                   />
                 </div>
@@ -774,12 +1020,12 @@ export default function App() {
                   <InspectorPanel
                     model={activeModel}
                     telemetry={telemetry}
+                    manualEditCount={manualEditCount}
+                    onResetManualEdits={() => setManualEquationOverrides({})}
                     onUpdateStockEquation={(stockId, newEq) => {
-                      setBaseModel((prev) => ({
+                      setManualEquationOverrides((prev) => ({
                         ...prev,
-                        stocks: prev.stocks.map((s) =>
-                          s.id === stockId ? { ...s, equation: newEq } : s
-                        ),
+                        [stockId]: newEq,
                       }));
                     }}
                   />

@@ -389,10 +389,13 @@ export function summarizeDivergence(
   model: CausalModel,
   baseline: DeterministicResult,
   intervention: DeterministicResult,
-  paramOverrides: Record<string, number>
+  paramOverrides: Record<string, number>,
+  targetStockId?: string
 ): DivergenceInsight {
   const primary =
-    model.stocks.find((s) => s.id === model.primary_stock_id) ?? model.stocks[0];
+    model.stocks.find((s) => s.id === (targetStockId ?? model.primary_stock_id)) ??
+    model.stocks.find((s) => s.id === model.primary_stock_id) ??
+    model.stocks[0];
   const baseM = baseline.metrics[primary.id];
   const intM = intervention.metrics[primary.id];
   const finalDelta = intM.final - baseM.final;
@@ -413,23 +416,24 @@ export function summarizeDivergence(
   const warnings: string[] = [];
   for (const st of model.stocks) {
     const m = intervention.metrics[st.id];
-    if (m.hitMax) warnings.push(`${st.label} saturates its upper cap (${st.max} ${st.unit}).`);
-    if (m.hitMin) warnings.push(`${st.label} hits its floor (${st.min} ${st.unit}).`);
+    if (m.hitMax) warnings.push(`${st.label} reaches its upper cap (${st.max} ${st.unit}).`);
+    if (m.hitMin) warnings.push(`${st.label} reaches its lower floor (${st.min} ${st.unit}).`);
   }
   if (intervention.divisionGuards > 0) {
-    warnings.push(`Near-zero denominator guard triggered ${intervention.divisionGuards}× during rollout.`);
+    warnings.push(`Near-zero division guard triggered ${intervention.divisionGuards}× during rollout.`);
   }
 
   let summaryText: string;
   if (changedLevers.length === 0) {
-    summaryText = `Baseline rollout: ${primary.label} moves from ${baseM.initial.toFixed(1)} to ${baseM.final.toFixed(1)} ${primary.unit} over ${model.horizon} ${model.time_unit} (peak ${baseM.peak.toFixed(1)} at t=${baseM.peakTime.toFixed(1)}). Drag any policy lever to fork a counterfactual.`;
+    summaryText = `Baseline forecast: ${primary.label} moves from ${baseM.initial.toFixed(1)} to ${baseM.final.toFixed(1)} ${primary.unit} over ${model.horizon} ${model.time_unit} (peak ${baseM.peak.toFixed(1)} at ${baseM.peakTime.toFixed(1)} ${model.time_unit}). Move any slider on the right or click Auto-optimize to test a what-if plan.`;
   } else {
     const dir = finalDelta >= 0 ? "higher" : "lower";
     const leverList = changedLevers
       .slice(0, 2)
       .map((l) => `${l.label} (${l.from} → ${l.to})`)
       .join(", ");
-    summaryText = `Counterfactual (${leverList}): ${primary.label} ends ${Math.abs(finalDelta).toFixed(1)} ${primary.unit} ${dir} (${finalDelta >= 0 ? "+" : ""}${finalDeltaPct.toFixed(1)}%) vs. baseline, peaking at ${intM.peak.toFixed(1)} ${primary.unit} (t=${intM.peakTime.toFixed(1)}).`;
+    const extra = changedLevers.length > 2 ? ` +${changedLevers.length - 2} more` : "";
+    summaryText = `What-if plan (${leverList}${extra}): ${primary.label} ends ${Math.abs(finalDelta).toFixed(1)} ${primary.unit} ${dir} (${finalDelta >= 0 ? "+" : ""}${finalDeltaPct.toFixed(1)}%) vs. baseline, peaking at ${intM.peak.toFixed(1)} ${primary.unit}.`;
   }
 
   return {

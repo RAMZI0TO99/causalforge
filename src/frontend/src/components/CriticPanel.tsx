@@ -19,6 +19,12 @@ const CATEGORY_LABEL: Record<Critique["category"], string> = {
   delay_or_unit_gap: "Delay or unit gap",
 };
 
+const SEV_LABEL: Record<Critique["severity"], string> = {
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
+
 export function CriticPanel({
   critiques,
   appliedPatchIds,
@@ -32,9 +38,12 @@ export function CriticPanel({
   if (isLoading) {
     return (
       <div role="status" aria-live="polite" className="critic-card">
-        <p className="critic-body" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
+        <p
+          className="critic-body"
+          style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}
+        >
           <Loader2 size={16} className="spin" aria-hidden="true" />
-          Running independent Red-Team audit on RK4 diagnostics with Qwen 3.8 27B…
+          Auditing simulation equations and trajectory with independent Critic (Qwen 3.8 27B)…
         </p>
       </div>
     );
@@ -68,9 +77,9 @@ export function CriticPanel({
     <div className="critic-list">
       {criticModel && (
         <div className="lever-meta">
-          <span>{criticModel}</span>
+          <span>Auditor: {criticModel}</span>
           <span>
-            {appliedPatchIds.size} {appliedPatchIds.size === 1 ? "patch" : "patches"} active
+            {appliedPatchIds.size} {appliedPatchIds.size === 1 ? "fix" : "fixes"} applied
           </span>
         </div>
       )}
@@ -78,6 +87,8 @@ export function CriticPanel({
       {critiques.map((c) => {
         const isApplied = appliedPatchIds.has(c.id);
         const isConflict = conflictingPatchIds.has(c.id);
+        const newSliderCount = c.patch?.add_parameters?.length ?? 0;
+
         return (
           <article
             key={c.id}
@@ -86,20 +97,20 @@ export function CriticPanel({
             <div className="critic-card-head">
               <h3 className="critic-title">{c.title}</h3>
               <span className={`sev-badge sev-badge--${c.severity}`}>
-                {c.severity} ({CATEGORY_LABEL[c.category]})
+                {SEV_LABEL[c.severity]} · {CATEGORY_LABEL[c.category]}
               </span>
             </div>
 
             <p className="critic-body">{c.explanation}</p>
 
             <div className="critic-failure">
-              <strong>Failure regime:</strong> {c.failure_scenario}
+              <strong>Where this model breaks:</strong> {c.failure_scenario}
             </div>
 
             {c.patch ? (
               <div className="critic-patch-row">
                 <span className="critic-patch-desc">
-                  {c.patch_summary || "Verified AST patch modifies model equations."}
+                  {c.patch_summary || "Verified fix updates the model equations live."}
                 </span>
                 <button
                   type="button"
@@ -111,21 +122,21 @@ export function CriticPanel({
                   {isApplied ? (
                     <>
                       <Check size={13} aria-hidden="true" />
-                      Revert patch
+                      Revert fix
                     </>
                   ) : isConflict ? (
-                    "Conflicts with active patch"
+                    "Conflicts with active fix"
                   ) : (
                     <>
                       <Wrench size={13} aria-hidden="true" />
-                      Apply patch
+                      Apply fix{newSliderCount > 0 ? ` (+${newSliderCount} slider${newSliderCount > 1 ? "s" : ""})` : ""}
                     </>
                   )}
                 </button>
               </div>
             ) : (
               <div className="lever-meta">
-                <span>Qualitative boundary warning (no automatic ODE patch).</span>
+                <span>Qualitative boundary warning (no automatic equation patch).</span>
               </div>
             )}
           </article>

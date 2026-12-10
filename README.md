@@ -1,14 +1,15 @@
 # CausalForge — Neuro-Symbolic Counterfactual System Simulator
 
-> **AI OpenBuild (Devpost)** — Turn plain-English real-world scenarios into executable, auditable System Dynamics simulations in seconds.
+> **AI OpenBuild (Devpost)** — Turn plain-English real-world scenarios into live, mathematically verified what-if simulations in seconds.
 >
-> **Live Interactive Demo (zero login wall):** https://rzo0to99-causalforge.static.hf.space/  
+> **Live Zero-Key Interactive Demo:** https://rzo0to99-causalforge.static.hf.space/  
+> **Live Edge API (Cloudflare Worker):** https://causalforge-api.ramzi-alashmali-0.workers.dev/api/health  
 > **Hugging Face Space:** https://huggingface.co/spaces/rzo0to99/causalforge  
 > **Walkthrough Video (89s Narrated Demo):** https://www.youtube.com/watch?v=iKyJeSoGU2w ([local 720p MP4](assets/demo/causalforge-walkthrough.mp4))
 
 ![CausalForge interactive walkthrough](assets/demo/causalforge-walkthrough.gif)
 
-Instead of responding to messy policy or business questions with hand-wavy prose, **CausalForge** compiles natural language into a mathematically verified system of coupled differential equations (ODEs), solves it at 60fps in your browser with Monte Carlo uncertainty ribbons, derives the exact causal loop diagram directly from parsed equation ASTs, and deploys a second independent AI model family as an adversarial **Red-Team Critic** that audits the numerical rollout and offers verified 1-click patches.
+Instead of answering messy policy or business questions with hand-wavy prose, **CausalForge** compiles natural language into a mathematically verified system of coupled differential equations (ODEs), solves it at 60fps in your browser with Monte Carlo confidence bands and a `<25ms` local policy optimizer, derives the exact causal loop diagram and directed feedback cycles directly from parsed equation ASTs, and deploys a second independent AI model family as an adversarial **Red-Team Critic** that audits the numerical rollout and offers verified 1-click patches.
 
 ---
 
@@ -16,33 +17,42 @@ Instead of responding to messy policy or business questions with hand-wavy prose
 
 | Stage | Component / Model | Role |
 | --- | --- | --- |
-| **1. Neuro-Symbolic Architect** | Groq `openai/gpt-oss-120b` (failover: `qwen/qwen3.8-27b` → `openai/gpt-oss-20b`) | Translates unconstrained natural language into a typed System Dynamics DSL (`stocks`, `parameters`, acyclic `auxiliaries`, `feedback_loops`), or explicitly refuses prompt injections, logical contradictions, and non-ODE spatial puzzles |
-| **2. Deterministic Compiler & Self-Repair** | Pure TypeScript AST Parser + Flat RPN Bytecode Compiler (`src/engine/`) | **Zero `eval()`.** Validates identifier safety, detects auxiliary cycles, enforces an **Active-Lever Check** (zero dead sliders), runs a baseline RK4 stability check, and feeds exact compiler diagnostics back for self-repair if any equation fails |
-| **3. Cross-Model Adversarial Red-Team Critic** | Groq `qwen/qwen3.8-27b` (separate model family from Architect) | Audits the compiled model **plus** real RK4 numerical diagnostics (peaks, bound saturations, sensitivity rankings) to expose hidden feedback loops and boundary failures—returning executable `ModelPatch` mutations pre-verified by the compiler before reaching the UI |
-| **4. 60fps Browser Counterfactual Workbench** | React 19 + TypeScript + Custom SVG (`src/frontend/`) | Synced **Play/Pause timeline scrubber** updating live stock meter bars & flow-weighted AST causal edges, **3-way Pinned Snapshot comparison** (Baseline vs. Pinned A vs. Live B), shareable `#s=` URL permalinks, 1-click `eval()` AST security tester, 2 unedited live AI-compiled worlds, and an in-app **AI Eval (8/10) & Failure Explorer** modal |
+| **1. Neuro-Symbolic Architect** | Groq `openai/gpt-oss-120b` (failover: `qwen/qwen3.8-27b` → `openai/gpt-oss-20b`) served via zero-key Cloudflare Worker edge API | Translates unconstrained natural language into a typed System Dynamics DSL (`stocks`, `parameters`, acyclic `auxiliaries`, `feedback_loops`), or explicitly refuses prompt injections, logical contradictions, and discrete spatial puzzles |
+| **2. Deterministic Compiler, Cycle Verifier & Self-Repair** | Pure TypeScript AST Parser + Flat RPN Bytecode Compiler (`src/engine/`) | **Zero `eval()`.** Validates identifier safety, detects auxiliary cycles, strips LLM-hallucinated ghost feedback loops via directed AST cycle extraction, enforces an **Active-Lever Check** (zero dead sliders), runs multi-point `∂f/∂x` polarity inference and RK4 stability/oscillation checks, and feeds exact compiler diagnostics back for automatic self-repair |
+| **3. Cross-Model Adversarial Red-Team Critic** | Groq `qwen/qwen3.8-27b` (failover: `openai/gpt-oss-20b` → `openai/gpt-oss-120b`) | Audits the compiled model **plus** real RK4 numerical diagnostics (peaks, bound saturations, sensitivity rankings) to expose hidden feedback loops and boundary failures—with a 1-retry AST patch self-repair loop achieving **8/9 (88.9%)** verified executable patches in v5 |
+| **4. 60fps Browser Counterfactual Workbench + Optimizer** | React 19 + TypeScript + Custom SVG (`src/frontend/`) | `<25ms` deterministic **Auto-optimize** goal-seek (130+ RK4 rollouts via Latin-Hypercube + coordinate descent, zero LLM tokens), synced **Play/Pause timeline scrubber**, **3-way Pinned A/B comparison**, UTF-8 `#s=` shareable URL permalinks, 1-click `eval()` AST security tester, 6 instant zero-latency worlds (4 curated + 2 unedited AI runs), and a live-imported **Benchmark (9/10)** explorer modal |
 
 ---
 
 ## Screenshots
 
-- Desktop Workbench & Patched Counterfactual: [`assets/screenshots/02-counterfactual-and-patch.png`](assets/screenshots/02-counterfactual-and-patch.png)
-- AST-Derived Causal Loop Graph & Sensitivity Tornado: [`assets/screenshots/03-causal-graph-and-sensitivity.png`](assets/screenshots/03-causal-graph-and-sensitivity.png)
-- Verified Equations & Limitations Inspector: [`assets/screenshots/04-finals-and-equations.png`](assets/screenshots/04-finals-and-equations.png)
-- Live Custom Synthesis (`openai/gpt-oss-120b`) + Async Qwen 3.8 Red-Team Audit: [`assets/screenshots/06-live-synthesis-and-critic.png`](assets/screenshots/06-live-synthesis-and-critic.png)
-- Mobile Responsive Layout (`390×844`, `0px` overflow): [`assets/screenshots/05-workbench-mobile.png`](assets/screenshots/05-workbench-mobile.png)
+- Desktop Hero & Zero-Key Live Ready Workbench: [`assets/screenshots/01-desktop-hero.png`](assets/screenshots/01-desktop-hero.png)
+- Instant Browser Policy Optimizer (`+466.3%` in 134 RK4 rollouts) & Pinned A/B Comparison: [`assets/screenshots/02-optimized-and-pinned.png`](assets/screenshots/02-optimized-and-pinned.png)
+- 1-Click Verified Red-Team Patch Active (+ Dynamic Policy Slider): [`assets/screenshots/03-red-team-patch-active.png`](assets/screenshots/03-red-team-patch-active.png)
+- Live-Imported 10-Case AI Benchmark Modal (`9/10`, `22/22` Vitest tests): [`assets/screenshots/04-benchmark-modal.png`](assets/screenshots/04-benchmark-modal.png)
+- Zero-Key Live Synthesis (`openai/gpt-oss-120b`, auto-fixed 1 first-pass math error) on Public HF Space: [`assets/screenshots/05-live-zero-key-compiled.png`](assets/screenshots/05-live-zero-key-compiled.png)
+- Mobile Responsive Layout (`390×844`, `0px` overflow): [`assets/screenshots/06-mobile-390.png`](assets/screenshots/06-mobile-390.png)
 
 ---
 
-## Quickstart (Local)
+## Quickstart (Local & Edge Deploy)
 
 ```bash
 npm install
-# Optional for live custom synthesis (bundled presets work offline without a key):
+# Optional for live local synthesis (or point VITE_API_BASE to the Cloudflare Worker):
 # Copy .env.example to .env and set GROQ_API_KEY=...
 
-npm test          # 17 unit, security, RK4 analytical truth & live-world verification tests
+npm test          # 22 unit, security, cycle-verifier, optimizer, Worker CORS & RK4 tests
 npm run build     # TypeScript strict check + Vite production bundle (dist/)
 npm start         # Serves API + built SPA on http://127.0.0.1:7860
+```
+
+Deploy the stateless edge API to Cloudflare Workers (free tier, `153 KiB` gzipped):
+
+```bash
+npx wrangler login
+npx wrangler secret put GROQ_API_KEY
+npx wrangler deploy
 ```
 
 Run the reproducible 10-case stratified live AI evaluation benchmark:
@@ -57,12 +67,12 @@ GROQ_API_KEY=... npm run eval
 
 | Path | Description |
 | --- | --- |
-| `src/engine/` | Unified pure TypeScript neuro-symbolic core (`schema.ts`, `math.ts`, `verifier.ts`, `simulator.ts`, `patch.ts`) |
-| `src/shared/presets.ts` | 4 verified flagship scenarios with pre-computed Red-Team Critic patches (instant offline-capable first paint) |
-| `src/server/` | Thin Hono Node.js server (`/api/health`, `/api/synthesize`, `/api/critique`), multi-model failover & 429 circuit breaker |
-| `src/frontend/` | Editorial-scientific React workbench with responsive SVG charts, causal loop graph, and WCAG 2.2 AA accessibility |
-| `tests/` | Vitest suite covering math AST security, RK4 analytical ground truth, cycle/dead-slider detection, and API hardening |
-| `evals/` | 10-case stratified live AI evaluation harness + recorded JSON results |
+| `src/engine/` | Unified pure TypeScript neuro-symbolic core (`schema.ts`, `math.ts`, `verifier.ts`, `simulator.ts`, `optimizer.ts`, `patch.ts`) |
+| `src/shared/` | `presets.ts` (4 curated flagship worlds) + `liveShowcase.ts` (2 unedited recorded AI runs with verified loops & patches) |
+| `src/server/` | Edge-safe core Hono API (`api.ts`, `providers.ts`, `prompts.ts`), Node server (`index.ts`), and Cloudflare Worker entry (`worker.ts`) |
+| `src/frontend/` | Editorial-scientific React 19 workbench with SVG forecast/graph visualizations, browser optimizer, and WCAG 2.2 AA accessibility |
+| `tests/` | 22 Vitest tests covering AST security, nested `clamp(...tanh(...))` parsing, ghost-loop stripping, policy optimizer, RK4 truth, and Worker CORS/hashing |
+| `evals/` | 10-case stratified live AI evaluation harness + archived progression (`v2_baseline`, `v3`, `v4`, `latest_results.json`) |
 | `docs/` | Competition brief, engineering build log (`BUILD_LOG.md`), evaluation & failure analysis (`EVALUATION.md`), architecture spec |
 
 ---
@@ -72,6 +82,6 @@ GROQ_API_KEY=... npm run eval
 All application code in `src/`, `tests/`, `evals/`, and `docs/` was written fresh during the AI OpenBuild submission window.
 
 - **AI Models:** `openai/gpt-oss-120b` & `openai/gpt-oss-20b` (Apache-2.0, served via Groq), `qwen/qwen3.8-27b` (Apache-2.0, served via Groq)
-- **Open-Source Libraries:** React 19 (MIT), Vite 6 (MIT), TypeScript 5 (Apache-2.0), Hono & `@hono/node-server` (MIT), Zod (MIT), Lucide React (ISC), Vitest (MIT)
-- **Typography & Demo Media:** Space Grotesk & IBM Plex Mono (SIL Open Font License 1.1); walkthrough video narration synthesized with Microsoft Edge Neural TTS (`edge-tts`)
+- **Open-Source Libraries:** React 19.0 (MIT), Vite 6.2 (MIT), TypeScript 5.8 (Apache-2.0), Hono 4.7 & `@hono/node-server` 2.1 (MIT), Zod 4.6 (MIT), Lucide React 0.511 (ISC), Vitest 3.0 (MIT)
+- **Infrastructure & Media:** Hugging Face Static Spaces (frontend), Cloudflare Workers (stateless edge API); Space Grotesk & IBM Plex Mono (SIL OFL 1.1); walkthrough video narration synthesized with Microsoft Edge Neural TTS (`edge-tts`)
 - **AI Coding Assistance:** Built by Ramzi Alashmali with Antigravity AI coding assistant used for architecture review, implementation assistance, automated browser verification, and documentation; all design decisions, evaluations, and final verification owned by the author.

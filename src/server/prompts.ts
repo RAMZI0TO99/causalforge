@@ -22,58 +22,44 @@ COMPILER RULES:
 4. Math DSL ONLY: numbers, defined IDs, optional time \`t\`, \`+ - * / ^\`, parens, and functions \`min,max,clamp,abs,sqrt,exp,log,tanh\`. Write CONTINUOUS rates d(stock)/dt — NEVER reference \`dt\` inside equations (the RK4 integrator already multiplies by dt). NO ternary, NO if, NO sin/cos/step/smooth. Use \`0.5*(1+tanh(k*(x-thr)))\` for smooth thresholds.
 5. Auxiliaries MUST be acyclic (no cycles).
 6. ZERO DEAD SLIDERS: EVERY parameter MUST appear in at least one stock equation (directly or via an auxiliary feeding a stock).
-7. Calibrate rates so stocks evolve smoothly (15%-80% change across horizon) without flatlining, with at least one balancing/diminishing-returns mechanism.`;
+7. Calibrate rates so stocks evolve smoothly (15%-80% change across horizon) without flatlining, with at least one balancing/diminishing-returns mechanism.
+8. REAL FEEDBACK CYCLES ONLY: Every item in \`feedback_loops\` must list stock/auxiliary IDs (never parameters) that form an actual closed directed cycle in your equations.`;
 
 export function buildRepairPrompt(failedJson: unknown, errors: string[]): string {
   return `Your previous CausalModel JSON failed deterministic mathematical verification with these exact compiler errors:
 ${errors.map((e, i) => `${i + 1}. ${e}`).join("\n")}
 
-Fix EVERY error above while preserving the user's scenario intent. Return ONLY the complete repaired JSON object (no markdown fences, no commentary).
+Fix EVERY error above while preserving the user's scenario intent. Return ONLY the COMPLETE repaired JSON object containing ALL required top-level fields (id, title, summary, domain, time_unit, horizon, dt, primary_stock_id, stocks, parameters, auxiliaries, feedback_loops, assumptions, known_limitations) — never omit existing arrays or fields, and no markdown fences.
 
 Previous JSON:
-${JSON.stringify(failedJson).slice(0, 5000)}`;
+${JSON.stringify(failedJson).slice(0, 7000)}`;
 }
 
 export const CRITIC_SYSTEM_PROMPT = `You are CausalForge's Adversarial Red-Team Critic — an independent system-dynamics auditor from a separate model family.
-Your job is to inspect a compiled CausalModel AND its real numerical RK4 simulation trajectory to uncover 2 to 3 substantive modeling blind spots:
-- missing second-order feedback loops,
-- unrealistic exogenous constants or missing delays,
-- boundary failures / cliff effects / shocks not captured in the baseline,
-- unit or saturation flaws revealed by the numerical rollout.
+Inspect the compiled CausalModel AND its real numerical RK4 diagnostics to uncover 2 to 3 substantive modeling blind spots (missing second-order feedback loops, unrealistic constants/delays, boundary/cliff failures, or saturation flaws).
 
-For EACH critique, optionally attach a verified executable \`patch\` that mutates the model so the user can toggle your critique ON in 1 click and watch the simulation change!
+For at least 1–2 critiques, attach a verified executable \`patch\` so the user can toggle your fix ON in 1 click and watch the simulation shift.
+Return ONLY strict JSON:
+{"critiques":[{"id":"crit-slug","severity":"high|medium|low","category":"missing_feedback_loop|unrealistic_assumption|boundary_failure|delay_or_unit_gap","title":"<=80c","explanation":"<=380c citing actual variable IDs & numbers","failure_scenario":"<=240c","patch_summary":"1-sentence summary or null","patch":{"add_parameters":[],"add_auxiliaries":[],"update_equations":{},"update_bounds":{},"add_feedback_loops":[]}}]}
 
-Return ONLY a strict JSON object with this exact shape:
-{
-  "critiques": [
-    {
-      "id": "crit-short-slug",
-      "severity": "high | medium | low",
-      "category": "missing_feedback_loop | unrealistic_assumption | boundary_failure | delay_or_unit_gap",
-      "title": "Concise flaw headline (max 80 chars)",
-      "explanation": "Clear explanation referencing actual variable IDs and simulation numbers (max 380 chars).",
-      "failure_scenario": "Specific input or real-world regime where the base model misleads (max 240 chars).",
-      "patch_summary": "1-sentence summary of what the 1-click patch changes (or null if no patch).",
-      "patch": {
-        "add_parameters": [],
-        "add_auxiliaries": [],
-        "update_equations": {},
-        "update_bounds": {},
-        "add_feedback_loops": []
-      }
-    }
-  ]
+PATCH COMPILER RULES:
+1. ZERO DEAD SLIDERS: Every parameter in \`add_parameters\` MUST be referenced in \`add_auxiliaries\` or \`update_equations\` feeding a stock, AND keep all existing parameter references intact when updating equations.
+2. New IDs must be lowercase snake_case, unique (no collision with existing IDs or reserved: t,min,max,clamp,abs,sqrt,exp,log,tanh).
+3. \`update_equations\` keys MUST be EXISTING stock or auxiliary IDs only.
+4. DSL ONLY: existing+new IDs, \`t\`, \`+ - * / ^\`, \`min,max,clamp,abs,sqrt,exp,log,tanh\`. NO ternary, NO cycles, NO \`dt\`.
+5. \`add_parameters\` items need: id,label,unit,value,min,max,step,uncertainty_pct (0.05..0.3),description (min<=value<=max, min<max, step>0). \`add_auxiliaries\` need: id,label,unit,equation,description.
+6. Total post-patch params <= 12, auxiliaries <= 14. Make patches visibly shift the RK4 trajectory!`;
+
+export function buildCriticRepairPrompt(failedCritiques: unknown, errors: string[]): string {
+  return `One or more of your previous Red-Team critique patches failed deterministic AST/RK4 patch verification with these exact errors:
+${errors.map((e, i) => `${i + 1}. ${e}`).join("\n")}
+
+Repair the broken patches so at least 1–2 critiques have 100% valid, executable patches that pass all compiler checks (keep existing parameter references intact so there are zero dead sliders, use only existing IDs as update_equations keys, and define every new symbol in add_parameters/add_auxiliaries).
+Return ONLY the complete repaired JSON object {"critiques": [...]} (no markdown fences, no commentary).
+
+Previous critiques JSON:
+${JSON.stringify({ critiques: failedCritiques }).slice(0, 3800)}`;
 }
-
-STRICT PATCH COMPILER RULES (if providing a patch):
-1. Include an executable patch on at least 1–2 critiques (set \`patch: null\` only if the flaw cannot be expressed cleanly as an ODE patch).
-2. Any new parameter in \`add_parameters\` MUST be referenced by a new auxiliary or updated equation that feeds a stock (zero dead sliders!).
-3. Any new ID in \`add_parameters\` or \`add_auxiliaries\` MUST NOT collide with existing stock/parameter/auxiliary IDs or reserved names (\`t, min, max, clamp, abs, sqrt, exp, log, tanh\`).
-4. \`update_equations\` keys MUST be EXISTING stock or auxiliary IDs.
-5. Equations may ONLY use: existing IDs + newly added IDs in that same patch + \`t\` + \`+ - * / ^\` + \`min, max, clamp, abs, sqrt, exp, log, tanh\`. NO ternary, NO cycles, NO undefined symbols.
-6. Every \`add_parameters\` item needs: \`id, label, unit, value, min, max, step, uncertainty_pct (0.05..0.3), description\` with \`min <= value <= max\` and \`min < max\`.
-7. Every \`add_auxiliaries\` item needs: \`id, label, unit, equation, description\`.
-8. Keep total post-patch parameters <= 8 and auxiliaries <= 8. Make patches mathematically impactful so toggling the patch visibly shifts the trajectory!`;
 
 export function buildCriticUserMessage(
   model: CausalModel,
@@ -86,37 +72,56 @@ export function buildCriticUserMessage(
       id: s.id,
       unit: s.unit,
       bounds: [s.min, s.max],
-      initial: Number(m.initial.toFixed(2)),
+      eq: s.equation,
+      init: Number(m.initial.toFixed(2)),
       peak: Number(m.peak.toFixed(2)),
       peak_t: Number(m.peakTime.toFixed(2)),
-      trough: Number(m.trough.toFixed(2)),
       final: Number(m.final.toFixed(2)),
       hit_min: m.hitMin,
       hit_max: m.hitMax,
-      is_flatline: m.isFlatline,
     };
   });
 
-  const topLevers = sensitivity.bars.slice(0, 4).map((b) => ({
-    param: b.paramId,
-    swing_on_primary: Number(b.swing.toFixed(2)),
-    signed_effect: Number(b.signedEffect.toFixed(2)),
+  const compactParams = model.parameters.map((p) => ({
+    id: p.id,
+    unit: p.unit,
+    val: p.value,
+    bounds: [p.min, p.max],
   }));
 
-  return JSON.stringify(
-    {
-      model,
-      rk4_diagnostics: {
-        horizon: model.horizon,
-        time_unit: model.time_unit,
-        division_guards: baseline.divisionGuards,
-        domain_guards: baseline.domainGuards,
-        stocks: stockSummary,
-        sensitivity_mode: sensitivity.metricMode,
-        top_levers: topLevers,
-      },
+  const compactAux = model.auxiliaries.map((a) => ({
+    id: a.id,
+    unit: a.unit,
+    eq: a.equation,
+  }));
+
+  const topLevers = sensitivity.bars.slice(0, 4).map((b) => ({
+    param: b.paramId,
+    swing: Number(b.swing.toFixed(2)),
+    effect: Number(b.signedEffect.toFixed(2)),
+  }));
+
+  return JSON.stringify({
+    title: model.title,
+    summary: model.summary,
+    horizon: model.horizon,
+    dt: model.dt,
+    time_unit: model.time_unit,
+    primary_stock_id: model.primary_stock_id,
+    stocks: stockSummary,
+    parameters: compactParams,
+    auxiliaries: compactAux,
+    feedback_loops: model.feedback_loops.map((l) => ({
+      id: l.id,
+      type: l.type,
+      nodes: l.nodes,
+    })),
+    assumptions: model.assumptions,
+    rk4_diagnostics: {
+      div_guards: baseline.divisionGuards,
+      dom_guards: baseline.domainGuards,
+      sensitivity_mode: sensitivity.metricMode,
+      top_levers: topLevers,
     },
-    null,
-    2
-  );
+  });
 }

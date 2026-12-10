@@ -6,17 +6,17 @@
 **CausalForge**
 
 ## Tagline
-Turn messy real-world scenarios into executable system-dynamics simulations with live sliders, Monte Carlo ribbons, and a Red-Team AI critic.
+Turn plain-English scenarios into live, zero-key verified ODE simulations with a <25ms policy optimizer, Monte Carlo ribbons, and a Red-Team AI critic.
 
 ## Links
-- **Live Demo URL (public, zero login wall):** https://rzo0to99-causalforge.static.hf.space/
+- **Live Zero-Key Demo URL (HF Static Space + Cloudflare Worker API):** https://rzo0to99-causalforge.static.hf.space/
 - **Hugging Face Space Page:** https://huggingface.co/spaces/rzo0to99/causalforge
 - **Public Repository URL:** https://github.com/RAMZI0TO99/causalforge
 - **Demo Video (89s Narrated Walkthrough on YouTube):** https://www.youtube.com/watch?v=iKyJeSoGU2w
-- **Visual Walkthrough (GIF & 720p MP4 in repo):** https://github.com/RAMZI0TO99/causalforge/blob/main/assets/demo/causalforge-walkthrough.mp4
+- **Live Edge API Health Check:** https://causalforge-api.ramzi-alashmali-0.workers.dev/api/health
 
 ## Built With (Tags)
-`typescript`, `react`, `vite`, `hono`, `zod`, `groq`, `system-dynamics`, `rk4`, `monte-carlo`, `svg`, `docker`, `huggingface-spaces`
+`typescript`, `react`, `vite`, `hono`, `zod`, `groq`, `cloudflare-workers`, `system-dynamics`, `rk4`, `monte-carlo`, `svg`, `huggingface-spaces`
 
 ---
 
@@ -25,64 +25,54 @@ Turn messy real-world scenarios into executable system-dynamics simulations with
 ### Inspiration — Why Prose Isn't Enough for Complex Systems
 Ask an ordinary AI assistant *"What happens if my coffee shop raises prices 15% when a discounted rival opens across the street?"* or *"How should I balance study hours, sleep, and caffeine during finals week?"* and you get a plausible paragraph of hand-waving—no feedback loops, no equilibrium, no tipping points, and no way to test *"what if?"*
 
-Traditional System Dynamics tools (Vensim, Stella) solve those questions rigorously with coupled differential equations, but take hours of specialist modeling before you can run a single scenario. **CausalForge bridges that gap:** describe any dynamic real-world system in plain English, and our neuro-symbolic pipeline compiles it into a mathematically verified, interactive simulation in seconds—then pits a second independent AI model against its own math to expose hidden blind spots.
+Traditional System Dynamics software (Vensim, Stella) solves those questions rigorously with coupled differential equations, but takes hours of specialist modeling before you can run a single scenario. **CausalForge bridges that gap:** type any dynamic real-world scenario in plain English, and our neuro-symbolic pipeline compiles it into a mathematically verified, interactive simulation in seconds—with zero API key or login wall—then pits an independent AI model family against its own math to uncover hidden blind spots.
 
 ---
 
 ### What It Does
-1. **Plain-English to Executable ODEs:** Type any real-world scenario (or explore 4 instant offline-ready showcase worlds: *Viral App on a Free API Tier*, *Campus Coffee Shop vs. Competitor*, *Finals Cramming vs. Sleep Burnout*, and *Urban Bike Lane Tipping Point*). CausalForge compiles your prompt into coupled stocks, interactive policy levers, acyclic auxiliary equations, and named feedback loops.
-2. **60fps Counterfactual Workbench:** Drag any policy slider to fork a live counterfactual (`Baseline` dashed vs. `Your Intervention` solid cobalt) with seeded **Monte Carlo uncertainty envelopes (`P10–P90`, 48 runs)** and ranked **Sensitivity Tornado** bars showing which lever actually moves the needle.
-3. **AST-Derived Causal Loop Graph:** Instead of trusting an LLM to draw a separate diagram that might contradict its equations, CausalForge extracts every dependency directly from the parsed math ASTs and computes edge polarity (`+` reinforcing / `-` balancing) numerically via local finite differences (`∂f/∂x`). Click any feedback loop (`R1`, `B1`) to highlight its exact cycle.
-4. **Independent Cross-Model Red-Team Critic + 1-Click Patches:** A separate model family (`qwen/qwen3.8-27b`) audits both the compiled equations and the real RK4 trajectory diagnostics (peaks, bound saturations, sensitivity) to uncover missing feedback loops and failure regimes—returning AST-verified **1-click patches** that mutate the live simulation and even inject new policy sliders on the fly.
+1. **Zero-Key Plain-English to Verified ODEs:** Type any real-world system and click **Build model** (backed live on our public Hugging Face Space by a stateless Cloudflare Worker edge API—zero login or API key needed), or explore **6 instant zero-latency worlds**: 4 curated flagship scenarios (*Viral App on a Free API Tier*, *Campus Coffee Shop vs. Competitor*, *Finals Cramming vs. Sleep Burnout*, *Urban Bike Lane Tipping Point*) plus **2 unedited recorded AI runs** (*University Dining Hall Peak-Off-Peak Discounts* and *Open-Source Maintainer Burnout*).
+2. **60fps What-If Workbench + `<25ms` Browser Policy Optimizer:** Drag any policy lever to fork a live counterfactual (`Baseline` vs. `Pinned A/B` vs. `Your What-If Plan`) with 48-run **Monte Carlo 80% likely ranges**, **Sensitivity Tornado** bars synced to your selected metric, UTF-8 `#s=` **Share state** permalinks, and 1-click **Auto-optimize (Maximize / Minimize)** running 130+ deterministic RK4 rollouts in browser memory (zero LLM tokens) with automatic before/after curve pinning.
+3. **AST-Derived Causal Loop Graph & Verified Directed Cycles:** Instead of trusting an LLM to draw a separate diagram that contradicts its equations, CausalForge extracts every link directly from parsed math ASTs, computes `+`/`-`/`0` polarity via multi-point finite differences (`∂f/∂x`), and runs deterministic directed-cycle verification to strip LLM-hallucinated ghost feedback loops. Scrub or press **Play timeline** to watch live stock cap meters and strength-weighted causal links evolve over time.
+4. **Independent Cross-Model Red-Team Critic + 1-Click Verified Fixes:** A separate model family (`qwen/qwen3.8-27b`) audits both the compiled equations and real RK4 trajectory diagnostics to expose missing feedback loops and failure regimes—returning AST-verified **1-click fixes** (with a 1-retry patch self-repair loop) that mutate the live simulation and dynamically inject new policy levers.
+5. **Live Zero-`eval()` Equation Editor & Live-Imported Benchmark Explorer:** Open **Equations & limits** to edit any ODE live (even alongside active Red-Team fixes) or click **Test `eval()` block** to watch the AST gate reject unsafe code deterministically. Click **Benchmark (9/10)** in the header to inspect our complete 10-case stratified evaluation imported directly from `evals/latest_results.json`.
 
 ---
 
 ### How the AI Works (Neuro-Symbolic Pipeline — Zero `eval()`)
 AI performs **two distinct, irreplaceable roles** tightly bounded by deterministic verification:
-- **Stage 1 — Model Architect (`openai/gpt-oss-120b` via Groq, failover `qwen/qwen3.8-27b` → `openai/gpt-oss-20b`):** Compiles natural language into our strict Zod-validated System Dynamics DSL (`CausalModel`), or returns an explicit `rejected_reason` for prompt injections, logical contradictions, or discrete spatial puzzles outside continuous ODE modeling.
-- **Stage 2 — Deterministic Safe Compiler & Self-Repair (`src/engine/`):** Every LLM equation is treated as untrusted input. A custom recursive-descent parser compiles formulas into flat RPN bytecode over `Float64Array` registers (**zero `eval()`**), enforcing allowlisted functions (`min, max, clamp, abs, sqrt, exp, log, tanh`), bounded exponent/division guards, acyclic auxiliary DAG ordering, an **Active-Lever Check** (zero dead sliders), and a baseline RK4 stability smoke test. If any rule fails, exact compiler diagnostics feed back into an automatic self-repair retry.
-- **Stage 3 — Cross-Model Red-Team Critic (`qwen/qwen3.8-27b`):** Runs asynchronously after the world renders so users never wait on a second hop. Every proposed `ModelPatch` is pre-verified by `applyVerifiedPatches()` on the server (and re-verified client-side during multi-patch composition) before reaching the UI.
+- **Stage 1 — Model Architect (`openai/gpt-oss-120b` via Groq, failover `qwen/qwen3.8-27b` → `openai/gpt-oss-20b`):** Compiles natural language into our strict Zod v4 System Dynamics DSL (`CausalModel`), or emits an explicit `rejected_reason` for prompt injections, logical contradictions, or discrete spatial puzzles outside continuous ODE modeling.
+- **Stage 2 — Safe AST Compiler, Cycle Verifier & Self-Repair (`src/engine/`):** Every LLM equation is treated as untrusted input. A custom recursive-descent parser compiles formulas into flat RPN bytecode over `Float64Array` registers (**zero `eval()`**), enforcing allowlisted functions (`min, max, clamp, abs, sqrt, exp, log, tanh`), bounded exponent/division guards, acyclic auxiliary DAG topological sorting, an **Active-Lever Check** (zero dead sliders), ghost-loop stripping, stiff oscillation warnings, and a baseline RK4 stability test. Compiler diagnostics drive automatic self-repair and are inspectable right inside the UI.
+- **Stage 3 — Cross-Model Adversarial Red-Team Critic (`qwen/qwen3.8-27b`):** Runs asynchronously after the world renders. Every proposed `ModelPatch` is validated via `applyVerifiedPatches()` (with 1-retry AST self-repair); any remaining invalid patch is cleanly stripped to a qualitative warning so UI execution can never break.
 
-#### Representative Live Inputs & Outputs
-- **Campus Dining Off-Peak Discounts (`T-01`):** Compiled 3 stocks, 8 policy levers, and 16 AST edges (`8.3s`, rescued via 1 self-repair). `waiting_students` dropped `200 → 0`; `qwen/qwen3.8-27b` Critic produced **3/3 AST-verified patches** catching an unimplemented budget constraint, static service capacity, and missing satisfaction feedback.
-- **Open-Source Maintainer Burnout (`T-02`):** Compiled 4 stocks, 8 levers, 5 auxiliaries, and 21 AST edges on the first pass (`9.3s`, `0` repairs), showing issue `backlog` climbing `20 → 1,908` without co-maintainer onboarding.
-- **Hospital Antibiotic Overuse (`C-02`):** Compiled 4 stocks, 6 levers, and 18 AST edges on the first pass (`10.7s`), capturing `susceptible_infections` dropping `200 → 3.66` as resistant strains emerge.
-- **Discrete Chess Knight Pathfinding (`A-02`):** Honestly rejected in `658 ms` (*"discrete chess pathfinding puzzle, unsuitable for a continuous system dynamics model"*).
-- **Contradictory Bank Account (`A-03` — 500%/day growth forever yet `<$10`):** Honestly rejected in `809 ms` as mathematically contradictory.
+#### Representative Live Inputs & Verified Outputs
+- **Coastal Town Electric Shuttle (`live zero-key Space verification`):** Compiled live via Cloudflare Worker (`openai/gpt-oss-120b`, `9.1s`, auto-fixed 1 first-pass math error) into *Coastal Town Shuttle Impact on Traffic and Tourism* with async Red-Team audit.
+- **Campus Dining Off-Peak Discounts (`T-01`):** First-pass compile (`5.0s`, `0` repairs, 20 AST links); `qwen/qwen3.8-27b` Critic returned **3/3 AST-verified patches**.
+- **Social-Feed Outrage & Trust Cycle (`C-01`):** Deterministic verifier caught a real circular auxiliary cycle (`click_rate -> outrage_effect -> click_rate`) on attempt 1 and auto-repaired it on attempt 2 (`9.8s`), with **3/3 verified Critic patches**.
+- **Hospital Antibiotic Resistance (`C-02`):** First-pass compile (`5.0s`, 25 AST links); `susceptible_infections` drops `120 → 0.86`.
+- **Discrete Chess Knight Pathfinding (`A-02`):** Honestly rejected in `230 ms` as unsuitable for continuous System Dynamics ODEs.
+- **Contradictory 500%/Day Bank Account (`A-03`):** Honestly rejected in `553 ms` as mathematically contradictory.
 
 ---
 
-### How We Tested & Honest Limitations / Failure Cases
-- **Deterministic Tests (`npm test`):** **15/15 passing** Vitest tests covering math AST security/injection resistance, exact RK4 match against analytical `S₀·e^(rt)` within `10⁻⁴`, cycle/dead-slider rejection, Monte Carlo determinism, all 4 presets + composed patches, and HF-Spaces iframe-safe headers.
-- **Live Browser & Accessibility Verification:** Verified rendered desktop (`1440×980`) and mobile (`390×844`) views via headless Chrome CDP (`0` console errors, `0` uncaught exceptions, `0px` mobile overflow, live slider + Critic patch DOM mutation verified).
-- **Stratified Live AI Benchmark (`evals/run_eval.ts`):** Evaluated 10 stratified scenarios across Typical, Complex, and Adversarial/Boundary strata. Fixing two empirical v2 bugs (discrete `dt` rate confusion + overly strict `maxParams=5` cap) lifted overall pass rate from **`6/10` → `8/10`** (**`5/6` = 83.3%** of non-rate-limited compile targets; **`3/3` = 100%** adversarial/boundary rejections).
-- **Documented Failure Cases & Constraints:**
-  1. *Verbose Schema Failure (`T-04`):* Failed after 1 repair attempt when an LLM emitted a >30-char unit string (`parameters.5.unit`); relaxed unit cap to 48 chars afterward.
-  2. *Failover Critic Patch Drop:* While `qwen/qwen3.8-27b` achieved `7/7` valid AST patches across smoke/v1/v2 runs, failing over to smaller `openai/gpt-oss-20b` during TPM pressure produced `4/5` invalid ODE patches—which our verifier cleanly stripped to qualitative warnings without breaking the UI.
-  3. *Groq Free-Tier 8,000 TPM Burst Ceiling (`C-01`):* Back-to-back custom compilations within 60s can saturate free-tier TPM; mitigated with per-model 60s circuit breakers, prompt caching, and 4 bundled offline-capable presets.
-  4. *Domain Boundary:* Models continuous aggregate stocks and flows only (intentionally rejects discrete spatial/grid puzzles rather than inventing fake ODEs).
+### Testing, Iterative Benchmark Progression & Honest Failure Cases
+- **Deterministic Suite (`npm test`):** **22/22 passing** Vitest tests covering AST injection blocking, nested `clamp(...tanh(...))` parsing, ghost-loop stripping, exact RK4 accuracy against analytical `S₀·e^(rt)` within `10⁻⁴`, policy optimizer bounds & determinism, all 6 bundled worlds + composed patches, and Cloudflare Worker CORS/canonical cache hashing. Production `npm audit --omit=dev`: **0 vulnerabilities**.
+- **Live Space Verification (Headless Chrome CDP):** Tested `https://rzo0to99-causalforge.static.hf.space/` end-to-end on desktop (`1440×980`) and mobile (`390×844`): **0 console logs/warnings**, **0 `>=400` requests**, **0 uncaught exceptions**, **0px mobile overflow**, zero-key live build + Auto-optimize (`+466.3%`) + post-patch equation editing + `#s=` permalink all verified live.
+- **10-Case Stratified Live Benchmark (`evals/run_eval.ts`):** Iterative compiler/parser/prompt improvements lifted performance from **`6/10` (v2) → `8/10` (v3, 20% Critic patches) → `8/10` (v4, 85.7% Critic patches) → `9/10` (v5: `6/7` = 85.7% compile, `4/7` first-pass, `3/3` adversarial blocks, `8/9` = 88.9% verified Critic patches, `0` HTTP 429s, `6.7s` avg latency)**.
+
+#### Documented Failure Cases & Limitations
+1. **Undefined Symbol Past 1-Retry Repair Budget (`C-03` in v5):** Urban rent & displacement scenario still referenced undeclared `base_labor_inflow` on `labor_supply` after 1 repair attempt — deterministically rejected with HTTP `422 COMPILE_FAILED` rather than leaking invalid math.
+2. **Parser Precedence-Depth Bug (`C-02` in v4, fixed in v5):** Counting precedence fall-throughs toward `MAX_AST_DEPTH = 20` rejected valid nested `clamp(...tanh(...))` equations; fixed to count genuine nesting only, restoring first-pass compilation on `C-02`.
+3. **LLM-Hallucinated Ghost Feedback Loops (caught on 5/6 compiled v5 worlds):** Fixed deterministically by `verifyAndExtractLoops()`, stripping parameter/non-cyclic ghost loops and deriving true `reinforcing`/`balancing` parity from AST edges.
+4. **Free-Tier Rate Limits & Filtered Networks:** Groq free-tier enforces `8,000 TPM`, and some corporate/regional DNS filters `*.workers.dev`; mitigated via 75%-smaller Critic prompts, per-model 60s circuit breakers, canonical caching, 6 instant offline worlds, and optional browser-memory BYOK fallback.
+5. **Continuous Aggregate Boundary:** Intentionally rejects discrete spatial puzzles (`A-02`) and impossible constraints (`A-03`).
 
 ---
 
 ### Credits, Licenses & AI Assistance Disclosure
-- **Work Completed During AI OpenBuild:** 100% of `src/`, `tests/`, `evals/`, and `docs/` built fresh during the event.
-- **Hosted Models:** `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b` (Apache-2.0, inference via Groq free tier).
-- **Open-Source Stack:** React 19 (MIT), Vite 6 (MIT), TypeScript 5 (Apache-2.0), Hono & `@hono/node-server` (MIT), Zod 4 (MIT), Lucide React (ISC), Vitest (MIT), Space Grotesk & IBM Plex Mono (SIL OFL 1.1).
-- **AI Coding Assistance:** Built with Antigravity AI coding assistant for architecture critique, implementation assistance, automated browser verification, and documentation drafting; all decisions, live tests, and final verification owned by Ramzi Alashmali.
-
----
+- **Work Completed During AI OpenBuild:** 100% of `src/`, `tests/`, `evals/`, and `docs/` built fresh during Dec 9–10, 2026.
+- **Hosted Models:** `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b` (Apache-2.0, inference via Groq).
+- **Open-Source Stack & Hosting:** React 19.0 (MIT), Vite 6.2 (MIT), TypeScript 5.8 (Apache-2.0), Hono 4.7 & `@hono/node-server` 2.1 (MIT), Zod 4.6 (MIT), Lucide React 0.511 (ISC), Vitest 3.0 (MIT), Space Grotesk & IBM Plex Mono (SIL OFL 1.1), Hugging Face Static Spaces, Cloudflare Workers; walkthrough narration synthesized via Microsoft Edge Neural TTS (`edge-tts`).
+- **AI Coding Assistance:** Built by Ramzi Alashmali with Antigravity AI coding assistant used for architecture & judge-perspective reviews, implementation assistance, automated browser verification, and documentation; all design decisions, evaluations, and final verification owned by the author.
 
 ### Team & Roles
-- **Ramzi Alashmali** — Solo Developer (Concept, Neuro-Symbolic Engine, Frontend Workbench, Evaluation & Submission)
-
----
-
-## Pre-Submission Gate
-- [x] Registered for `ai-openbuild` on Devpost (verified `2026-12-09`)
-- [x] 15/15 deterministic unit/security/RK4 tests passing & `0` production npm vulnerabilities
-- [x] 6 real prototype screenshots captured & visually verified (`0` console errors, `0px` mobile overflow)
-- [x] Stratified live AI benchmark executed with documented failure cases (`docs/EVALUATION.md`)
-- [x] Public GitHub repo published (`https://github.com/RAMZI0TO99/causalforge`)
-- [x] Public Hugging Face Static Space deployed & verified live in Chrome (`https://rzo0to99-causalforge.static.hf.space/`)
-- [x] Interactive walkthrough GIF + 720p MP4 recorded & verified (`assets/demo/causalforge-walkthrough.mp4`)
-- [x] Final Devpost project created, gallery + YouTube walkthrough uploaded & submitted via Devpost MCP (`https://devpost.com/software/causalforge-9mvw0u`)
+- **Ramzi Alashmali** — Solo Developer (Concept, Neuro-Symbolic Engine, Edge API, Frontend Workbench, Evaluation & Submission)

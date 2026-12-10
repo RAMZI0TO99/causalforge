@@ -1,5 +1,3 @@
-import fs from "node:fs";
-
 export class ProviderError extends Error {
   constructor(
     public readonly code: "NO_API_KEY" | "RATE_LIMITED" | "UPSTREAM_ERROR" | "BAD_JSON",
@@ -28,24 +26,17 @@ export interface LlmJsonResult {
   };
 }
 
+export interface CallGroqOptions {
+  apiKey?: string | null;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+}
+
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 // Per-model cooldown timestamp when 429 is encountered
 const cooldownUntil = new Map<string, number>();
-
-export function resolveGroqKey(): string | null {
-  const envKey = process.env.GROQ_API_KEY?.trim();
-  if (envKey) return envKey;
-
-  // Optional local dev helper path via env var (never hardcoded in source)
-  const keyFile = process.env.GROQ_API_KEY_FILE?.trim();
-  if (keyFile && fs.existsSync(keyFile)) {
-    const raw = fs.readFileSync(keyFile, "utf-8");
-    const match = raw.match(/(gsk_[A-Za-z0-9_]+)/);
-    if (match) return match[1];
-  }
-  return null;
-}
 
 export function extractJsonObject(raw: string): Record<string, unknown> {
   // Strip any stray <think>...</think> blocks or markdown fences
@@ -99,7 +90,7 @@ async function callSingleGroqModel(
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
-      "User-Agent": "CausalForge/1.0",
+      "User-Agent": "CausalForge/1.1",
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
@@ -107,7 +98,8 @@ async function callSingleGroqModel(
 
   if (res.status === 429) {
     const retryHeader = Number(res.headers.get("retry-after"));
-    const cooldownSec = Number.isFinite(retryHeader) && retryHeader > 0 ? Math.min(retryHeader, 120) : 60;
+    const cooldownSec =
+      Number.isFinite(retryHeader) && retryHeader > 0 ? Math.min(retryHeader, 120) : 60;
     cooldownUntil.set(model, Date.now() + cooldownSec * 1000);
     throw new ProviderError(
       "RATE_LIMITED",
@@ -143,9 +135,9 @@ async function callSingleGroqModel(
 export async function callGroqJsonWithFailover(
   models: string[],
   messages: ChatMessage[],
-  options: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}
+  options: CallGroqOptions = {}
 ): Promise<LlmJsonResult> {
-  const apiKey = resolveGroqKey();
+  const apiKey = options.apiKey?.trim() || null;
   if (!apiKey) {
     throw new ProviderError(
       "NO_API_KEY",

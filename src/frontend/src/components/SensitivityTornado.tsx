@@ -4,11 +4,10 @@ import type { SensitivityResult } from "../../../engine/simulator.ts";
 interface Props {
   model: CausalModel;
   sensitivity: SensitivityResult;
-  mode: "auto" | "final" | "peak";
   onChangeMode: (m: "auto" | "final" | "peak") => void;
 }
 
-export function SensitivityTornado({ model, sensitivity, mode, onChangeMode }: Props) {
+export function SensitivityTornado({ model, sensitivity, onChangeMode }: Props) {
   const stock = model.stocks.find((s) => s.id === sensitivity.stockId) ?? model.stocks[0];
   const maxSwing = Math.max(1e-6, ...sensitivity.bars.map((b) => b.swing));
 
@@ -16,8 +15,8 @@ export function SensitivityTornado({ model, sensitivity, mode, onChangeMode }: P
     <div>
       <div className="panel-header" style={{ marginBottom: 10 }}>
         <p className="critic-body" style={{ margin: 0, fontSize: "0.8rem" }}>
-          Impact of ±15% lever shift on <strong>{stock.label}</strong> ({sensitivity.metricMode}{" "}
-          value)
+          Which levers move <strong>{stock.label}</strong> most? (±15% shift on{" "}
+          {sensitivity.metricMode} value)
         </p>
         <div role="group" aria-label="Sensitivity metric mode" style={{ display: "flex", gap: 4 }}>
           {(["final", "peak"] as const).map((m) => (
@@ -27,7 +26,7 @@ export function SensitivityTornado({ model, sensitivity, mode, onChangeMode }: P
               className={`preset-chip ${sensitivity.metricMode === m ? "preset-chip--active" : ""}`}
               style={{ minHeight: 26, padding: "2px 9px", fontSize: "0.76rem" }}
               aria-pressed={sensitivity.metricMode === m}
-              onClick={() => onChangeMode(mode === m ? "auto" : m)}
+              onClick={() => onChangeMode(m)}
             >
               {m === "final" ? "Final" : "Peak"}
             </button>

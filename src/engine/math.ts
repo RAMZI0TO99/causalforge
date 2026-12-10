@@ -139,21 +139,25 @@ export function parseExpression(raw: string): ExprNode {
   };
 
   // Precedence: addSub < mulDiv < unary < power (right-associative) < primary
+  // Depth tracks actual AST/parenthesis/call nesting (not zero-op precedence fall-throughs)
   function parseAddSub(depth: number): ExprNode {
-    let left = parseMulDiv(depth + 1);
+    if (depth > MAX_AST_DEPTH) {
+      throw new MathParseError(`Expression nesting exceeds max depth (${MAX_AST_DEPTH})`);
+    }
+    let left = parseMulDiv(depth);
     while (peek().type === "op" && (peek().value === "+" || peek().value === "-")) {
       const op = consume().value as "+" | "-";
-      const right = parseMulDiv(depth + 1);
+      const right = parseMulDiv(depth);
       left = trackNode({ kind: "binary", op, left, right }, depth);
     }
     return left;
   }
 
   function parseMulDiv(depth: number): ExprNode {
-    let left = parseUnary(depth + 1);
+    let left = parseUnary(depth);
     while (peek().type === "op" && (peek().value === "*" || peek().value === "/")) {
       const op = consume().value as "*" | "/";
-      const right = parseUnary(depth + 1);
+      const right = parseUnary(depth);
       left = trackNode({ kind: "binary", op, left, right }, depth);
     }
     return left;
@@ -165,11 +169,11 @@ export function parseExpression(raw: string): ExprNode {
       const arg = parseUnary(depth + 1);
       return trackNode({ kind: "unary", op, arg }, depth);
     }
-    return parsePower(depth + 1);
+    return parsePower(depth);
   }
 
   function parsePower(depth: number): ExprNode {
-    const base = parsePrimary(depth + 1);
+    const base = parsePrimary(depth);
     if (peek().type === "op" && peek().value === "^") {
       consume();
       // Allow unary exponent like x^-2 while keeping -x^2 = -(x^2)

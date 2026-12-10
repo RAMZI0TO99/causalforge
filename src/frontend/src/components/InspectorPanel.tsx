@@ -1,15 +1,23 @@
 import { useState } from "react";
-import { Check, Download, Pencil, ShieldCheck, X } from "lucide-react";
+import { Check, Download, Pencil, RotateCcw, ShieldCheck, X } from "lucide-react";
 import type { CausalModel, PipelineTelemetry } from "../../../engine/schema.ts";
 import { verifyModel } from "../../../engine/verifier.ts";
 
 interface Props {
   model: CausalModel;
   telemetry: PipelineTelemetry;
+  manualEditCount?: number;
+  onResetManualEdits?: () => void;
   onUpdateStockEquation?: (stockId: string, newEquation: string) => void;
 }
 
-export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Props) {
+export function InspectorPanel({
+  model,
+  telemetry,
+  manualEditCount = 0,
+  onResetManualEdits,
+  onUpdateStockEquation,
+}: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftEq, setDraftEq] = useState<string>("");
   const [compileErr, setCompileErr] = useState<string | null>(null);
@@ -67,9 +75,24 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
       <div className="inspector-section">
         <div className="panel-header" style={{ marginBottom: 8 }}>
           <h3 className="inspector-heading" style={{ margin: 0 }}>
-            Verified ODE equations (AST compiled, zero eval)
+            Model equations (verified AST, zero eval)
           </h3>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {manualEditCount > 0 && onResetManualEdits && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 28, padding: "2px 9px", fontSize: "0.76rem" }}
+                onClick={() => {
+                  setEditingId(null);
+                  setCompileErr(null);
+                  onResetManualEdits();
+                }}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                Reset edits ({manualEditCount})
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary"
@@ -143,7 +166,7 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
                       onClick={() => submitEdit(s.id)}
                     >
                       <Check size={12} aria-hidden="true" />
-                      Compile & simulate
+                      Compile &amp; simulate
                     </button>
                     <button
                       type="button"
@@ -170,7 +193,7 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
         {model.auxiliaries.length > 0 && (
           <>
             <h3 className="inspector-heading" style={{ marginTop: 12 }}>
-              Derived auxiliaries (acyclic DAG)
+              Derived intermediate rates (acyclic)
             </h3>
             {model.auxiliaries.map((a) => (
               <div key={a.id} style={{ marginBottom: 6 }}>
@@ -184,7 +207,7 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
       </div>
 
       <div className="inspector-section">
-        <h3 className="inspector-heading">Explicit assumptions</h3>
+        <h3 className="inspector-heading">Assumptions</h3>
         <ul className="inspector-list">
           {model.assumptions.map((a, i) => (
             <li key={i}>{a}</li>
@@ -193,7 +216,7 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
       </div>
 
       <div className="inspector-section">
-        <h3 className="inspector-heading">Known limitations & failure boundaries</h3>
+        <h3 className="inspector-heading">Honest limitations &amp; failure boundaries</h3>
         <ul className="inspector-list">
           {model.known_limitations.map((l, i) => (
             <li key={i}>{l}</li>
@@ -202,17 +225,40 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
       </div>
 
       <div className="inspector-section">
-        <h3 className="inspector-heading">AI pipeline telemetry</h3>
+        <h3 className="inspector-heading">AI compiler &amp; audit trace</h3>
         <ul className="inspector-list mono-num">
           <li>Source: {telemetry.source}</li>
           <li>Architect model: {telemetry.architectModel}</li>
           {telemetry.criticModel && <li>Red-Team Critic: {telemetry.criticModel}</li>}
           <li>AST self-repair retries: {telemetry.repairAttempts}</li>
+          {telemetry.criticRepairAttempts !== undefined && telemetry.criticRepairAttempts > 0 && (
+            <li>Critic patch self-repair retries: {telemetry.criticRepairAttempts}</li>
+          )}
           <li>Compile latency: {telemetry.latencyMs} ms</li>
           <li>
-            Integrator: RK4 (horizon {model.horizon} {model.time_unit}, dt={model.dt})
+            Solver: RK4 (horizon {model.horizon} {model.time_unit}, dt={model.dt})
           </li>
         </ul>
+        {telemetry.repairDiagnostics && telemetry.repairDiagnostics.length > 0 && (
+          <div className="repair-trace" style={{ marginTop: 8 }}>
+            <strong>Compiler errors caught &amp; auto-fixed on attempt 1:</strong>
+            <ul className="inspector-list" style={{ marginTop: 4 }}>
+              {telemetry.repairDiagnostics.map((d, i) => (
+                <li key={i}>{d}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {telemetry.warnings.length > 0 && (
+          <div className="repair-trace" style={{ marginTop: 8 }}>
+            <strong>Verifier diagnostics:</strong>
+            <ul className="inspector-list" style={{ marginTop: 4 }}>
+              {telemetry.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );

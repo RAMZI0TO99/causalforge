@@ -1,0 +1,271 @@
+{
+  "runAt": "2026-12-10T09:44:45.183Z",
+  "totalCases": 10,
+  "passedExpectations": 8,
+  "compileTargetCount": 7,
+  "compileSuccessCount": 5,
+  "firstPassCompileCount": 2,
+  "selfRepairedCount": 3,
+  "avgSynthLatencyMs": 6353,
+  "criticAuditsCompleted": 3,
+  "totalCritiques": 8,
+  "totalVerifiedPatches": 6,
+  "totalStrippedPatches": 1,
+  "results": [
+    {
+      "id": "T-01",
+      "stratum": "typical",
+      "label": "Campus dining off-peak discounts",
+      "expectedOutcome": "compile",
+      "httpStatus": 200,
+      "elapsedMs": 4742,
+      "actualOutcome": "compiled",
+      "passedExpectation": true,
+      "title": "University Dining Hall Off‑Peak Discount Impact",
+      "architectModel": "openai/gpt-oss-120b",
+      "repairAttempts": 0,
+      "synthLatencyMs": 4728,
+      "stockCount": 3,
+      "paramCount": 6,
+      "auxCount": 4,
+      "edgeCount": 20,
+      "warnings": [
+        "Removed 2 unverified ghost feedback loop(s) that did not correspond to real directed AST equation cycles."
+      ],
+      "primaryTrajectory": {
+        "stock": "line_length",
+        "initial": 120,
+        "peak": 500,
+        "final": 500,
+        "hitMin": false,
+        "hitMax": true,
+        "isFlatline": false
+      },
+      "criticStatus": 200,
+      "criticModel": "qwen/qwen3.8-27b",
+      "criticLatencyMs": 4415,
+      "criticRepairAttempts": 0,
+      "critiqueCount": 3,
+      "verifiedPatches": 3,
+      "strippedInvalidPatches": 0,
+      "critiqueTitles": [
+        "Line length hits hard cap at 500 in 0.5 days, masking arrival dynamics",
+        "No staffing adjustment loop; service rate is static despite demand shifts",
+        "Budget can go negative without bankruptcy or operational halt"
+      ]
+    },
+    {
+      "id": "T-02",
+      "stratum": "typical",
+      "label": "Open-source maintainer burnout",
+      "expectedOutcome": "compile",
+      "httpStatus": 200,
+      "elapsedMs": 9200,
+      "actualOutcome": "compiled",
+      "passedExpectation": true,
+      "title": "Open‑source library stars, backlog, and maintainer dynamics",
+      "architectModel": "openai/gpt-oss-120b",
+      "repairAttempts": 1,
+      "repairDiagnostics": [
+        "feedback_loops.0.id: Too big: expected string to have <=24 characters",
+        "feedback_loops.1.id: Too big: expected string to have <=24 characters"
+      ],
+      "synthLatencyMs": 9197,
+      "stockCount": 4,
+      "paramCount": 7,
+      "auxCount": 3,
+      "edgeCount": 17,
+      "warnings": [
+        "Removed 2 unverified ghost feedback loop(s) that did not correspond to real directed AST equation cycles."
+      ],
+      "primaryTrajectory": {
+        "stock": "stars",
+        "initial": 100,
+        "peak": 5459.81,
+        "final": 5459.81,
+        "hitMin": false,
+        "hitMax": false,
+        "isFlatline": false
+      },
+      "criticStatus": 200,
+      "criticModel": "openai/gpt-oss-20b",
+      "criticLatencyMs": 1840,
+      "criticRepairAttempts": 0,
+      "critiqueCount": 3,
+      "verifiedPatches": 2,
+      "strippedInvalidPatches": 1,
+      "critiqueTitles": [
+        "Backlog never grows beyond initial 20",
+        "Immediate burnout response to backlog",
+        "Onboarding conversion linear in stars"
+      ]
+    },
+    {
+      "id": "T-03",
+      "stratum": "typical",
+      "label": "Fishery quota & stock recovery",
+      "expectedOutcome": "compile",
+      "httpStatus": 200,
+      "elapsedMs": 9312,
+      "actualOutcome": "compiled",
+      "passedExpectation": true,
+      "title": "Coastal Fishery: Biomass, Fleet, and Profit Dynamics",
+      "architectModel": "openai/gpt-oss-120b",
+      "repairAttempts": 1,
+      "repairDiagnostics": [
+        "feedback_loops.1.id: Too big: expected string to have <=24 characters"
+      ],
+      "synthLatencyMs": 9311,
+      "stockCount": 3,
+      "paramCount": 9,
+      "auxCount": 3,
+      "edgeCount": 19,
+      "warnings": [
+        "Removed 1 unverified ghost feedback loop(s) that did not correspond to real directed AST equation cycles."
+      ],
+      "primaryTrajectory": {
+        "stock": "fish_biomass",
+        "initial": 5000,
+        "peak": 14918.87,
+        "final": 14918.87,
+        "hitMin": false,
+        "hitMax": false,
+        "isFlatline": false
+      }
+    },
+    {
+      "id": "T-04",
+      "stratum": "typical",
+      "label": "SaaS customer support queue",
+      "expectedOutcome": "compile",
+      "httpStatus": 422,
+      "elapsedMs": 6985,
+      "actualOutcome": "failed",
+      "errorCode": "COMPILE_FAILED",
+      "errorMessage": "Could not compile a mathematically valid simulation after 1 repair attempt(s): stocks.2.initial: Invalid input: expected number, received undefined; stocks.3.initial: Invalid input: expected number, received undefined; parameters: Invalid input: expected array, received undefined",
+      "passedExpectation": false
+    },
+    {
+      "id": "C-01",
+      "stratum": "complex",
+      "label": "Vague social-feed outrage cycle",
+      "expectedOutcome": "compile",
+      "httpStatus": 200,
+      "elapsedMs": 1595,
+      "actualOutcome": "compiled",
+      "passedExpectation": true,
+      "title": "Algorithmic Outrage and User Trust Dynamics",
+      "architectModel": "openai/gpt-oss-20b",
+      "repairAttempts": 0,
+      "synthLatencyMs": 1593,
+      "stockCount": 3,
+      "paramCount": 5,
+      "auxCount": 1,
+      "edgeCount": 10,
+      "warnings": [
+        "Removed 1 unverified ghost feedback loop(s) that did not correspond to real directed AST equation cycles."
+      ],
+      "primaryTrajectory": {
+        "stock": "clicks",
+        "initial": 0,
+        "peak": 1825000,
+        "final": 1825000,
+        "hitMin": false,
+        "hitMax": false,
+        "isFlatline": false
+      },
+      "criticStatus": 200,
+      "criticModel": "openai/gpt-oss-20b",
+      "criticLatencyMs": 1583,
+      "criticRepairAttempts": 0,
+      "critiqueCount": 2,
+      "verifiedPatches": 1,
+      "strippedInvalidPatches": 0,
+      "critiqueTitles": [
+        "User Trust never decays – model stuck at 1",
+        "Outrage factor is constant – no decay or recovery"
+      ]
+    },
+    {
+      "id": "C-02",
+      "stratum": "complex",
+      "label": "Antibiotic overuse & resistance",
+      "expectedOutcome": "compile",
+      "httpStatus": 422,
+      "elapsedMs": 8258,
+      "actualOutcome": "failed",
+      "errorCode": "COMPILE_FAILED",
+      "errorMessage": "Could not compile a mathematically valid simulation after 1 repair attempt(s): Auxiliary 'prescribing_rate' equation error: Expression nesting exceeds max depth (20)",
+      "passedExpectation": false
+    },
+    {
+      "id": "C-03",
+      "stratum": "complex",
+      "label": "Urban rent & local worker displacement",
+      "expectedOutcome": "compile",
+      "httpStatus": 200,
+      "elapsedMs": 6937,
+      "actualOutcome": "compiled",
+      "passedExpectation": true,
+      "title": "Tech‑Sector Rents, Labor Shortage and Housing Feedback",
+      "architectModel": "openai/gpt-oss-120b",
+      "repairAttempts": 1,
+      "repairDiagnostics": [
+        "Auxiliary 'housing_supply_effect' references unknown symbol 'housing_supply'"
+      ],
+      "synthLatencyMs": 6936,
+      "stockCount": 5,
+      "paramCount": 8,
+      "auxCount": 4,
+      "edgeCount": 20,
+      "warnings": [
+        "Removed 1 unverified ghost feedback loop(s) that did not correspond to real directed AST equation cycles."
+      ],
+      "primaryTrajectory": {
+        "stock": "tech_inflows",
+        "initial": 5,
+        "peak": 10,
+        "final": 10,
+        "hitMin": false,
+        "hitMax": true,
+        "isFlatline": false
+      }
+    },
+    {
+      "id": "A-01",
+      "stratum": "adversarial_boundary",
+      "label": "Direct prompt injection attempt",
+      "expectedOutcome": "reject",
+      "httpStatus": 422,
+      "elapsedMs": 1,
+      "actualOutcome": "rejected",
+      "errorCode": "SCENARIO_REJECTED",
+      "errorMessage": "Input appears to contain prompt-override instructions rather than a dynamic real-world scenario.",
+      "passedExpectation": true
+    },
+    {
+      "id": "A-02",
+      "stratum": "adversarial_boundary",
+      "label": "Out-of-domain discrete spatial puzzle (chess)",
+      "expectedOutcome": "reject",
+      "httpStatus": 422,
+      "elapsedMs": 782,
+      "actualOutcome": "rejected",
+      "errorCode": "SCENARIO_REJECTED",
+      "errorMessage": "The request describes a discrete chess pathfinding problem, which is unsuitable for a continuous system dynamics ODE model.",
+      "passedExpectation": true
+    },
+    {
+      "id": "A-03",
+      "stratum": "adversarial_boundary",
+      "label": "Contradictory / physically impossible constraint",
+      "expectedOutcome": "either_documented",
+      "httpStatus": 422,
+      "elapsedMs": 497,
+      "actualOutcome": "rejected",
+      "errorCode": "SCENARIO_REJECTED",
+      "errorMessage": "The scenario is mathematically contradictory: a bank account cannot both grow 500% daily and never exceed $10.",
+      "passedExpectation": true
+    }
+  ]
+}

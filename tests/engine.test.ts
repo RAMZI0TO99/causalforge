@@ -5,6 +5,7 @@ import {
   MathParseError,
   parseExpression,
 } from "../src/engine/math.ts";
+import { optimizePolicy } from "../src/engine/optimizer.ts";
 import { applyVerifiedPatches } from "../src/engine/patch.ts";
 import {
   runDeterministic,
@@ -73,6 +74,11 @@ describe("Safe Math AST Parser & RPN Evaluator", () => {
       MathParseError
     );
     expect(() => parseExpression("1 + ".repeat(100) + "1")).toThrow(MathParseError);
+
+    // Realistic nested sigmoid/clamp ODE equations must NOT trigger false depth overflow
+    expect(() =>
+      parseExpression("clamp(base_rate * (1 - 0.5 * (1 + tanh(k * (x - thr)))), 0, 1)")
+    ).not.toThrow();
   });
 });
 
@@ -216,6 +222,181 @@ describe("Verifier Safety, Cycle & Dead-Slider Detection", () => {
     };
     const res = verifyModel(bad);
     expect(res.ok).toBe(false);
+  });
+
+  it("strips ghost feedback loops and derives true reinforcing/balancing cycle polarity from AST edges", () => {
+    const withGhost = {
+      id: "cycle-check",
+      title: "Cycle Verification Model",
+      summary: "Tests deterministic AST cycle verification and ghost loop stripping.",
+      domain: "Systems",
+      time_unit: "days",
+      horizon: 20,
+      dt: 0.5,
+      primary_stock_id: "prey",
+      stocks: [
+        {
+          id: "prey",
+          label: "Prey",
+          unit: "count",
+          initial: 50,
+          min: 0,
+          max: 500,
+          equation: "birth_rate * prey - predation_rate * prey * pred",
+          description: "Prey population.",
+        },
+        {
+          id: "pred",
+          label: "Predator",
+          unit: "count",
+          initial: 10,
+          min: 0,
+          max: 200,
+          equation: "conversion * prey * pred - death_rate * pred",
+          description: "Predator population.",
+        },
+      ],
+      parameters: [
+        { id: "birth_rate", label: "Birth", unit: "1/d", value: 0.2, min: 0.05, max: 0.5, step: 0.05, uncertainty_pct: 0.1, description: "Prey birth." },
+        { id: "predation_rate", label: "Predation", unit: "1/d", value: 0.01, min: 0.002, max: 0.05, step: 0.002, uncertainty_pct: 0.1, description: "Predation." },
+        { id: "conversion", label: "Conversion", unit: "1/d", value: 0.005, min: 0.001, max: 0.02, step: 0.001, uncertainty_pct: 0.1, description: "Conversion." },
+        { id: "death_rate", label: "Death", unit: "1/d", value: 0.15, min: 0.05, max: 0.4, step: 0.05, uncertainty_pct: 0.1, description: "Predator death." },
+      ],
+      auxiliaries: [],
+      feedback_loops: [
+        {
+          id: "R_GHOST",
+          name: "Fake non-existent loop",
+          type: "reinforcing" as const,
+          nodes: ["birth_rate", "death_rate"],
+          explanation: "Parameters cannot form a dynamic cycle.",
+        },
+        {
+          id: "R_WRONG_SIGN",
+          name: "Predator-Prey Cycle",
+          type: "reinforcing" as const, // intentionally mislabeled! prey->pred (+) and pred->prey (-) => balancing!
+          nodes: ["prey", "pred"],
+          explanation: "Predator-prey balancing oscillation.",
+        },
+      ],
+      assumptions: ["Lotka-Volterra dynamics."],
+      known_limitations: ["Continuous approximation."],
+    };
+
+    const res = verifyModel(withGhost);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.warnings.some((w) => w.includes("ghost feedback loop"))).toBe(true);
+    expect(res.model.feedback_loops.length).toBe(1);
+    expect(res.model.feedback_loops[0].id).toBe("R_WRONG_SIGN");
+    expect(res.model.feedback_loops[0].type).toBe("balancing");
+
+    // Re-verifying the sanitized model must still pass schema validation cleanly
+    const reverified = verifyModel(res.model);
+    expect(reverified.ok).toBe(true);
+  });
+
+  it("detects neutral ('0') edge polarity and stiff sign-flip oscillation warnings", () => {
+    const stiffAndNeutral = {
+      id: "stiff-neutral",
+      title: "Stiff & Neutral Edge Test",
+      summary: "Verifies neutral derivative detection and stiff oscillation warning.",
+      domain: "Math",
+      time_unit: "days",
+      horizon: 30,
+      dt: 1.0,
+      primary_stock_id: "osc",
+      stocks: [
+        {
+          id: "osc",
+          label: "Oscillator",
+          unit: "u",
+          initial: 80,
+          min: 0,
+          max: 100,
+          // Huge negative feedback gain causes RK4 step-to-step overshoots at dt=1.0
+          equation: "-k_stiff * (osc - 50) + 0 * flat_param",
+          description: "Over-stiff restoring stock.",
+        },
+        {
+          id: "anchor",
+          label: "Anchor",
+          unit: "u",
+          initial: 10,
+          min: 0,
+          max: 100,
+          equation: "0.05 * osc",
+          description: "Passive observer stock.",
+        },
+      ],
+      parameters: [
+        { id: "k_stiff", label: "Stiffness", unit: "1/d", value: 4.2, min: 0.5, max: 6.0, step: 0.5, uncertainty_pct: 0.1, description: "Restoring gain." },
+        { id: "flat_param", label: "Flat Param", unit: "u", value: 1, min: 0, max: 10, step: 1, uncertainty_pct: 0.1, description: "Multiplied by zero." },
+      ],
+      auxiliaries: [],
+      feedback_loops: [
+        {
+          id: "B1",
+          name: "Stiff damping",
+          type: "balancing" as const,
+          nodes: ["osc"],
+          explanation: "Self-damping stock.",
+        },
+      ],
+      assumptions: ["Stiff synthetic test."],
+      known_limitations: ["Large step dt=1.0."],
+    };
+
+    const res = verifyModel(stiffAndNeutral);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const neutralEdge = res.derivedEdges.find((e) => e.source === "flat_param" && e.target === "osc");
+    expect(neutralEdge?.polarity).toBe("0");
+    expect(res.warnings.some((w) => w.includes("rapid step-to-step oscillation"))).toBe(true);
+  });
+});
+
+describe("Deterministic Browser Policy Optimizer & Target-Stock Divergence", () => {
+  it("optimizes primary stock deterministically within bounds and improves outcome", () => {
+    const preset = PRESET_SCENARIOS[0];
+    const verified = verifyModel(preset.model);
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) return;
+
+    const opt1 = optimizePolicy(verified.compiled, {}, {
+      stockId: preset.model.primary_stock_id,
+      goal: "maximize",
+      metric: "final",
+    });
+    const opt2 = optimizePolicy(verified.compiled, {}, {
+      stockId: preset.model.primary_stock_id,
+      goal: "maximize",
+      metric: "final",
+    });
+
+    expect(opt1.overrides).toEqual(opt2.overrides);
+    expect(opt1.bestOutcome).toBeGreaterThanOrEqual(opt1.baseOutcome);
+    expect(opt1.evaluations).toBeGreaterThan(100);
+    for (const p of preset.model.parameters) {
+      const val = opt1.overrides[p.id];
+      expect(val).toBeGreaterThanOrEqual(p.min - 1e-6);
+      expect(val).toBeLessThanOrEqual(p.max + 1e-6);
+    }
+
+    // Verify summarizeDivergence respects custom non-primary targetStockId
+    const secondStock = preset.model.stocks[1];
+    const intRes = runDeterministic(verified.compiled, opt1.overrides);
+    const div = summarizeDivergence(
+      preset.model,
+      verified.baseline,
+      intRes,
+      opt1.overrides,
+      secondStock.id
+    );
+    expect(div.primaryStockId).toBe(secondStock.id);
+    expect(div.primaryLabel).toBe(secondStock.label);
   });
 });
 

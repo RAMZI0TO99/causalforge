@@ -14,6 +14,7 @@ import {
   type Auxiliary,
   type CausalModel,
   type DerivedEdge,
+  type FeedbackLoop,
 } from "./schema.ts";
 import {
   runDeterministic,
@@ -46,7 +47,7 @@ function topologicalSortAux(
 ): { ok: true; ordered: Auxiliary[] } | { ok: false; error: string } {
   const auxIds = new Set(auxList.map((a) => a.id));
   const byId = new Map(auxList.map((a) => [a.id, a]));
-  const state = new Map<string, 0 | 1 | 2>(); // 0=unvisited, 1=visiting, 2=done
+  const state = new Map<string, 0 | 1 | 2>();
   const ordered: Auxiliary[] = [];
 
   function visit(id: string, stack: string[]): string | null {
@@ -78,15 +79,16 @@ function topologicalSortAux(
   return { ok: true, ordered };
 }
 
-function inferPolarity(
+function inferPolarityMultiPoint(
   program: RpnProgram,
-  baseRegs: Float64Array,
-  midRegs: Float64Array,
+  sampleRegs: Float64Array[],
   sourceReg: number,
   epsScale: number
-): { polarity: "+" | "-"; strength: number } {
+): { polarity: "+" | "-" | "0"; strength: number } {
   const counters: EvalCounters = { divisionGuards: 0, domainGuards: 0 };
-  const probe = (regs: Float64Array): number => {
+  let strongestDeriv = 0;
+
+  for (const regs of sampleRegs) {
     const saved = regs[sourceReg];
     const h = Math.max(1e-4, Math.abs(saved) * 0.02, epsScale * 0.01);
     regs[sourceReg] = saved + h;
@@ -94,17 +96,228 @@ function inferPolarity(
     regs[sourceReg] = saved - h;
     const minus = evalRpn(program, regs, counters);
     regs[sourceReg] = saved;
-    return (plus - minus) / (2 * h);
-  };
+    const d = (plus - minus) / (2 * h);
+    if (Math.abs(d) > Math.abs(strongestDeriv)) {
+      strongestDeriv = d;
+    }
+  }
 
-  let deriv = probe(midRegs);
-  if (Math.abs(deriv) < 1e-9) {
-    deriv = probe(baseRegs);
+  if (Math.abs(strongestDeriv) < 1e-9) {
+    return { polarity: "0", strength: 0 };
   }
   return {
-    polarity: deriv < 0 ? "-" : "+",
-    strength: Math.abs(deriv),
+    polarity: strongestDeriv < 0 ? "-" : "+",
+    strength: Math.abs(strongestDeriv),
   };
+}
+
+/**
+ * Find shortest directed path from `start` to `goal` (max length `maxHops`) in AST edge graph.
+ */
+function findShortPath(
+  adj: Map<string, Array<{ to: string; polarity: "+" | "-" | "0" }>>,
+  start: string,
+  goal: string,
+  maxHops = 3
+): Array<{ from: string; to: string; polarity: "+" | "-" | "0" }> | null {
+  if (start === goal) {
+    const direct = (adj.get(start) ?? []).find((e) => e.to === goal);
+    return direct ? [{ from: start, to: goal, polarity: direct.polarity }] : null;
+  }
+  const queue: Array<{
+    node: string;
+    path: Array<{ from: string; to: string; polarity: "+" | "-" | "0" }>;
+  }> = [{ node: start, path: [] }];
+  const visited = new Set<string>([start]);
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur.path.length >= maxHops) continue;
+    for (const edge of adj.get(cur.node) ?? []) {
+      const nextPath = [...cur.path, { from: cur.node, to: edge.to, polarity: edge.polarity }];
+      if (edge.to === goal) return nextPath;
+      if (!visited.has(edge.to)) {
+        visited.add(edge.to);
+        queue.push({ node: edge.to, path: nextPath });
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Verify LLM-declared feedback loops against actual AST derivedEdges so ghost loops
+ * never appear, and deterministically compute true reinforcing/balancing polarity.
+ * If all declared loops are invalid ghosts, auto-extract up to 2 real elementary cycles.
+ */
+function verifyAndExtractLoops(
+  model: CausalModel,
+  derivedEdges: DerivedEdge[],
+  warnings: string[]
+): FeedbackLoop[] {
+  const dynamicNodeIds = new Set<string>([
+    ...model.stocks.map((s) => s.id),
+    ...model.auxiliaries.map((a) => a.id),
+  ]);
+  const adj = new Map<string, Array<{ to: string; polarity: "+" | "-" | "0" }>>();
+  for (const e of derivedEdges) {
+    if (!dynamicNodeIds.has(e.source) || !dynamicNodeIds.has(e.target)) continue;
+    if (e.polarity === "0") continue;
+    const list = adj.get(e.source) ?? [];
+    list.push({ to: e.target, polarity: e.polarity });
+    adj.set(e.source, list);
+  }
+
+  const labelOf = new Map<string, string>();
+  for (const s of model.stocks) labelOf.set(s.id, s.label);
+  for (const a of model.auxiliaries) labelOf.set(a.id, a.label);
+
+  const verifiedLoops: FeedbackLoop[] = [];
+  let droppedGhosts = 0;
+
+  for (const loop of model.feedback_loops) {
+    const dynNodes = loop.nodes.filter((n) => dynamicNodeIds.has(n));
+    if (dynNodes.length < 1) {
+      droppedGhosts++;
+      continue;
+    }
+
+    // Check if there is a real closed directed cycle passing through the declared nodes
+    const fullCycleEdges: Array<{ from: string; to: string; polarity: "+" | "-" | "0" }> = [];
+    let valid = true;
+
+    if (dynNodes.length === 1) {
+      const selfPath = findShortPath(adj, dynNodes[0], dynNodes[0], 1);
+      if (selfPath) fullCycleEdges.push(...selfPath);
+      else valid = false;
+    } else {
+      for (let i = 0; i < dynNodes.length; i++) {
+        const a = dynNodes[i];
+        const b = dynNodes[(i + 1) % dynNodes.length];
+        const seg = findShortPath(adj, a, b, 2);
+        if (!seg) {
+          valid = false;
+          break;
+        }
+        fullCycleEdges.push(...seg);
+      }
+      // Also try reverse order in case LLM listed nodes backwards
+      if (!valid && dynNodes.length >= 2) {
+        fullCycleEdges.length = 0;
+        const rev = [...dynNodes].reverse();
+        valid = true;
+        for (let i = 0; i < rev.length; i++) {
+          const a = rev[i];
+          const b = rev[(i + 1) % rev.length];
+          const seg = findShortPath(adj, a, b, 2);
+          if (!seg) {
+            valid = false;
+            break;
+          }
+          fullCycleEdges.push(...seg);
+        }
+      }
+    }
+
+    if (!valid || fullCycleEdges.length === 0) {
+      droppedGhosts++;
+      continue;
+    }
+
+    // Deduplicate ordered node list from verified AST cycle & compute true polarity parity
+    const verifiedNodeSet: string[] = [];
+    let negCount = 0;
+    for (const e of fullCycleEdges) {
+      if (!verifiedNodeSet.includes(e.from)) verifiedNodeSet.push(e.from);
+      if (!verifiedNodeSet.includes(e.to)) verifiedNodeSet.push(e.to);
+      if (e.polarity === "-") negCount++;
+    }
+    const trueType: "reinforcing" | "balancing" =
+      negCount % 2 === 1 ? "balancing" : "reinforcing";
+
+    verifiedLoops.push({
+      ...loop,
+      type: trueType,
+      nodes: verifiedNodeSet,
+    });
+  }
+
+  if (droppedGhosts > 0) {
+    warnings.push(
+      `Removed ${droppedGhosts} unverified ghost feedback loop(s) that did not correspond to real directed AST equation cycles.`
+    );
+  }
+
+  if (verifiedLoops.length > 0) return verifiedLoops;
+
+  // Auto-discover up to 2 real elementary cycles directly from AST edges
+  const discovered: FeedbackLoop[] = [];
+  const seenSig = new Set<string>();
+
+  for (const st of model.stocks) {
+    if (discovered.length >= 2) break;
+    // Try shortest non-trivial cycle starting & ending at stock `st`
+    const queue: Array<{
+      node: string;
+      nodes: string[];
+      negCount: number;
+    }> = [];
+    for (const first of adj.get(st.id) ?? []) {
+      if (first.to === st.id) {
+        const sig = st.id;
+        if (!seenSig.has(sig)) {
+          seenSig.add(sig);
+          const type = first.polarity === "-" ? "balancing" : "reinforcing";
+          discovered.push({
+            id: type === "reinforcing" ? `R${discovered.length + 1}` : `B${discovered.length + 1}`,
+            name: `${st.label} self-${type === "reinforcing" ? "amplifying" : "damping"} loop`,
+            type,
+            nodes: [st.id],
+            explanation: `Direct AST self-feedback loop on ${st.label} verified from its rate equation.`,
+          });
+        }
+      } else {
+        queue.push({
+          node: first.to,
+          nodes: [st.id, first.to],
+          negCount: first.polarity === "-" ? 1 : 0,
+        });
+      }
+    }
+
+    while (queue.length > 0 && discovered.length < 2) {
+      const cur = queue.shift()!;
+      if (cur.nodes.length > 5) continue;
+      for (const nxt of adj.get(cur.node) ?? []) {
+        const nextNeg = cur.negCount + (nxt.polarity === "-" ? 1 : 0);
+        if (nxt.to === st.id) {
+          const sig = [...cur.nodes].sort().join("|");
+          if (!seenSig.has(sig)) {
+            seenSig.add(sig);
+            const type = nextNeg % 2 === 1 ? "balancing" : "reinforcing";
+            const names = cur.nodes.map((id) => labelOf.get(id) ?? id).join(" → ");
+            discovered.push({
+              id: type === "reinforcing" ? `R${discovered.length + 1}` : `B${discovered.length + 1}`,
+              name: `${st.label} ${type} cycle`,
+              type,
+              nodes: cur.nodes,
+              explanation: `Verified AST feedback cycle: ${names} → ${st.label}.`,
+            });
+          }
+          break;
+        }
+        if (!cur.nodes.includes(nxt.to)) {
+          queue.push({
+            node: nxt.to,
+            nodes: [...cur.nodes, nxt.to],
+            negCount: nextNeg,
+          });
+        }
+      }
+    }
+  }
+
+  return discovered;
 }
 
 export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyResult {
@@ -122,7 +335,6 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  // Enforce Architect vs Post-Patch array caps
   const maxStocks = options.postPatch ? 6 : 5;
   const maxParams = options.postPatch ? 12 : 9;
   const maxAux = options.postPatch ? 14 : 10;
@@ -140,7 +352,6 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     errors.push(`Too many feedback loops (${model.feedback_loops.length}); max allowed is ${maxLoops}`);
   }
 
-  // Horizon / dt step cap
   const steps = Math.round(model.horizon / model.dt);
   if (steps < 5 || steps > 400) {
     errors.push(
@@ -148,7 +359,6 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     );
   }
 
-  // Global unique ID check
   const seen = new Map<string, string>();
   const registerId = (id: string, kind: string) => {
     if (RESERVED_IDS.has(id)) {
@@ -214,14 +424,13 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
 
   if (errors.length > 0) return { ok: false, errors };
 
-  // Topological sort for auxiliaries (detect cycles)
   const topoRes = topologicalSortAux(model.auxiliaries, auxDeps);
   if (!topoRes.ok) {
     return { ok: false, errors: [topoRes.error] };
   }
   const topoAux = topoRes.ordered;
 
-  // Active-Lever Check: ensure every parameter reaches at least one stock equation
+  // Active-Lever Check
   const reachable = new Set<string>();
   const queue: string[] = [];
   for (const st of model.stocks) {
@@ -253,7 +462,6 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
 
   if (errors.length > 0) return { ok: false, errors };
 
-  // Build register layout & compile flat RPN programs
   const symbolIndex = new Map<string, number>();
   symbolIndex.set("t", 0);
   const stockOffset = 1;
@@ -282,7 +490,6 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     auxDeps,
   };
 
-  // Run baseline RK4 smoke test
   const baseline = runDeterministic(compiled);
   for (const st of model.stocks) {
     const arr = baseline.series[st.id];
@@ -291,6 +498,27 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     }
   }
   if (errors.length > 0) return { ok: false, errors };
+
+  // Detect stiff sign-flip oscillations (numerical instability masked by clamping)
+  for (const st of model.stocks) {
+    const arr = baseline.series[st.id];
+    const range = st.max - st.min;
+    let signFlips = 0;
+    let prevSign = 0;
+    for (let i = 1; i < arr.length; i++) {
+      const diff = arr[i] - arr[i - 1];
+      if (Math.abs(diff) > range * 0.02) {
+        const sgn = diff > 0 ? 1 : -1;
+        if (prevSign !== 0 && sgn !== prevSign) signFlips++;
+        prevSign = sgn;
+      }
+    }
+    if (arr.length > 10 && signFlips > arr.length * 0.45) {
+      warnings.push(
+        `Stock '${st.label}' shows rapid step-to-step oscillation (${signFlips} flips); ODE may be stiff for dt=${model.dt}.`
+      );
+    }
+  }
 
   const allFlat = model.stocks.every((s) => baseline.metrics[s.id].isFlatline);
   if (allFlat) {
@@ -316,23 +544,21 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     );
   }
 
-  // Derive causal edges deterministically from AST dependencies + numerical finite-difference polarity
-  const baseRegs = new Float64Array(compiled.regCount);
-  const midRegs = new Float64Array(compiled.regCount);
-  const midStep = Math.floor(steps / 3);
-  baseRegs[0] = 0;
-  midRegs[0] = baseline.times[midStep];
-  model.stocks.forEach((s, idx) => {
-    baseRegs[stockOffset + idx] = baseline.series[s.id][0];
-    midRegs[stockOffset + idx] = baseline.series[s.id][midStep];
-  });
-  model.parameters.forEach((p, idx) => {
-    baseRegs[paramOffset + idx] = p.value;
-    midRegs[paramOffset + idx] = p.value;
-  });
-  topoAux.forEach((a, idx) => {
-    baseRegs[auxOffset + idx] = baseline.auxSeries[a.id][0];
-    midRegs[auxOffset + idx] = baseline.auxSeries[a.id][midStep];
+  // Multi-point state snapshots for accurate finite-difference polarity derivation
+  const sampleIndices = [0, Math.floor(steps * 0.25), Math.floor(steps * 0.5), Math.floor(steps * 0.75)];
+  const sampleRegs = sampleIndices.map((idx) => {
+    const regs = new Float64Array(compiled.regCount);
+    regs[0] = baseline.times[idx];
+    model.stocks.forEach((s, i) => {
+      regs[stockOffset + i] = baseline.series[s.id][idx];
+    });
+    model.parameters.forEach((p, i) => {
+      regs[paramOffset + i] = p.value;
+    });
+    topoAux.forEach((a, i) => {
+      regs[auxOffset + i] = baseline.auxSeries[a.id][idx];
+    });
+    return regs;
   });
 
   const rationaleLookup = new Map<string, string>();
@@ -354,10 +580,9 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     const prog = auxPrograms[idx];
     for (const dep of auxDeps.get(aux.id) ?? []) {
       if (dep === "t" || dep === aux.id) continue;
-      const { polarity, strength } = inferPolarity(
+      const { polarity, strength } = inferPolarityMultiPoint(
         prog,
-        baseRegs,
-        midRegs,
+        sampleRegs,
         symbolIndex.get(dep)!,
         epsScaleById.get(dep) ?? 1
       );
@@ -379,10 +604,9 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     const prog = stockPrograms[idx];
     for (const dep of stockDeps.get(st.id) ?? []) {
       if (dep === "t") continue;
-      const { polarity, strength } = inferPolarity(
+      const { polarity, strength } = inferPolarityMultiPoint(
         prog,
-        baseRegs,
-        midRegs,
+        sampleRegs,
         symbolIndex.get(dep)!,
         epsScaleById.get(dep) ?? 1
       );
@@ -400,18 +624,12 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     }
   });
 
-  // Sanitize feedback loop node references so invalid IDs don't break graph highlighting
-  const validNodeIds = new Set(seen.keys());
-  const cleanedLoops = model.feedback_loops
-    .map((loop) => ({
-      ...loop,
-      nodes: loop.nodes.filter((n) => validNodeIds.has(n)),
-    }))
-    .filter((loop) => loop.nodes.length >= 2);
+  // Deterministically verify feedback loops against real AST directed cycles
+  const verifiedLoops = verifyAndExtractLoops(model, derivedEdges, warnings);
 
   const finalModel: CausalModel = {
     ...model,
-    feedback_loops: cleanedLoops.length > 0 ? cleanedLoops : model.feedback_loops,
+    feedback_loops: verifiedLoops,
   };
 
   return {

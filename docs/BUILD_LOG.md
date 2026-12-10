@@ -5,8 +5,8 @@
 ## 1. Project Identity
 
 - **Project Name:** CausalForge — Neuro-Symbolic Counterfactual System Simulator
-- **One-Line Problem / Goal:** Compile plain-English real-world scenarios into executable, mathematically verified System Dynamics simulations with interactive policy levers, Monte Carlo uncertainty envelopes, AST-derived causal graphs, and an independent cross-model Red-Team Critic.
-- **Team & Roles:** Ramzi Alashmali — Solo builder (concept, neuro-symbolic architecture, math engine, frontend, evaluation, deployment).
+- **One-Line Problem / Goal:** Compile plain-English real-world scenarios into live, mathematically verified System Dynamics simulations with instant policy optimization, Monte Carlo uncertainty bands, AST-derived causal graphs, and an independent cross-model Red-Team Critic.
+- **Team & Roles:** Ramzi Alashmali — Solo builder (concept, neuro-symbolic architecture, math/optimizer engine, edge API, frontend, evaluation, deployment).
 - **Work Boundary:** 100% of application source code (`src/`), tests (`tests/`), evaluation scripts (`evals/`), and documentation (`docs/`) was written during the AI OpenBuild submission window (Dec 9–10, 2026). Pre-existing open-source libraries and hosted open-weight models are credited below.
 
 ---
@@ -15,28 +15,29 @@
 
 | Component | Provider / Model | Parameters | Purpose | License |
 | --- | --- | --- | --- | --- |
-| **Model Architect (Primary)** | Groq `openai/gpt-oss-120b` | `response_format: json_object`, `reasoning_effort: low`, `temperature: 0.2`, `max_tokens: 4096` | Compiles user prose into typed System Dynamics DSL (`CausalModel`) or emits structured refusal (`rejected_reason`) for out-of-domain / contradictory inputs | Apache-2.0 |
-| **Model Architect (Failover)** | Groq `qwen/qwen3.8-27b` → `openai/gpt-oss-20b` | `response_format: json_object`, `temperature: 0.2`, `max_tokens: 4096` | Automatic failover when primary model encounters 429 rate limits (isolated per-model 60s circuit breaker) | Apache-2.0 |
-| **Adversarial Red-Team Critic** | Groq `qwen/qwen3.8-27b` (failover: `gpt-oss-20b` → `gpt-oss-120b`) | `response_format: json_object`, `temperature: 0.25`, `max_tokens: 3500` | Distinct model family audits compiled ODEs + actual RK4 numerical diagnostics and outputs 2–3 critiques with AST-verified 1-click `ModelPatch` mutations | Apache-2.0 |
+| **Model Architect (Primary)** | Groq `openai/gpt-oss-120b` | `response_format: json_object`, `reasoning_effort: low`, `temperature: 0.2`, `max_tokens: 5120` | Compiles user prose into typed System Dynamics DSL (`CausalModel`) or emits structured refusal (`rejected_reason`) for out-of-domain / contradictory inputs | Apache-2.0 |
+| **Model Architect (Failover)** | Groq `qwen/qwen3.8-27b` → `openai/gpt-oss-20b` | `response_format: json_object`, `temperature: 0.2`, `max_tokens: 5120` | Automatic failover when primary model encounters 429 rate limits (isolated per-model 60s circuit breaker) | Apache-2.0 |
+| **Adversarial Red-Team Critic** | Groq `qwen/qwen3.8-27b` (failover: `gpt-oss-20b` → `gpt-oss-120b`) | `response_format: json_object`, `temperature: 0.25`, `max_tokens: 3200` | Distinct model family audits compiled ODEs + compact RK4 diagnostics and outputs 2–3 critiques with AST-verified 1-click `ModelPatch` mutations (plus 1-retry AST patch self-repair) | Apache-2.0 |
 
 ### Key Prompt & Compiler Design Choices
-1. **Zero `eval()` Neuro-Symbolic Boundary (`src/engine/math.ts`):** All LLM-authored equations are treated as untrusted input. A custom recursive-descent parser compiles expressions into flat RPN bytecode over `Float64Array` registers with strict allowlisted functions (`min, max, clamp, abs, sqrt, exp, log, tanh`), bounded exponentiation/division guards, max length `300`, max AST depth `20`, and max nodes `80`.
-2. **AST-Derived Graph Faithfulness (`src/engine/verifier.ts`):** Early architecture asked the LLM to output parallel `edges[]` alongside equations—creating drift risk. Instead, causal edges are extracted deterministically from parsed AST identifiers and edge polarity (`+` vs `-`) is computed numerically via central finite differences `∂rhs/∂source`.
-3. **Deterministic Active-Lever Check:** Every slider parameter must appear in at least one equation reaching a stock (directly or via acyclic auxiliaries). Dead sliders trigger automatic self-repair.
-4. **Prompt Calibration from Empirical Eval Runs:**
-   - **Iteration 1 → 2:** Live benchmark run 1 exposed `T-02` failing because the Architect emitted 6 auxiliaries (cap was 5) and verbose prompt tokens contributed to Groq's 8,000 TPM free ceiling. Raised `maxAux` and condensed `ARCHITECT_SYSTEM_PROMPT` by ~30%.
-   - **Iteration 2 → 3:** Live benchmark run 2 caught two concrete model habits: (a) `T-02` multiplied continuous rate equations by `dt` (confusing discrete Euler updates with continuous ODE rates `dS/dt`), and (b) `C-01`/`C-03` generated valid 7–8 parameter models exceeding our `maxParams=5` cap. Added explicit *"Write CONTINUOUS rates d(stock)/dt — NEVER reference `dt`"* instruction and raised `maxParams` to `8` (`10` post-patch).
+1. **Zero `eval()` Neuro-Symbolic Boundary (`src/engine/math.ts`):** All LLM-authored equations are treated as untrusted input. A custom recursive-descent parser compiles expressions into flat RPN bytecode over `Float64Array` registers with strict allowlisted functions (`min, max, clamp, abs, sqrt, exp, log, tanh`), bounded exponentiation/division guards, max length `300`, max AST nesting depth `20` (counting genuine structural nesting, not precedence fall-throughs), and max nodes `80`.
+2. **AST-Derived Graph Faithfulness & Ghost-Loop Elimination (`src/engine/verifier.ts`):** Causal edges are extracted deterministically from parsed AST identifiers; edge polarity (`+` / `-` / `0`) is computed across 4 simulation timestamps via central finite differences `∂rhs/∂source`. `verifyAndExtractLoops()` verifies every declared feedback loop against real directed AST cycles, computes exact `reinforcing`/`balancing` polarity from `-` edge parity, strips ghost loops, and auto-extracts elementary cycles when needed.
+3. **Deterministic Active-Lever Check & Stiff Oscillation Detection:** Every slider parameter must appear in at least one equation reaching a stock (directly or via acyclic auxiliaries), preventing dead sliders. Post-rollout sign-flip oscillation checks flag numerically stiff ODEs.
+4. **Deterministic `<25ms` Browser Policy Optimizer (`src/engine/optimizer.ts`):** Combines seeded Mulberry32 Latin-Hypercube global sampling (`110` candidates) with 2 rounds of coordinate-descent polish over compiled RPN RK4 rollouts (`~134` evaluations in `15–51 ms`, zero LLM tokens), automatically pinning the pre-optimization baseline curve for instant A/B comparison.
+5. **Empirical Eval-Driven Prompt & Compiler Calibration (`v2 → v5`):**
+   - **v2 → v3:** Added explicit continuous-rate rule (*"NEVER reference `dt` inside equations"*) and relaxed Architect `maxParams` (`5 → 8`), lifting pass rate `6/10 → 8/10`.
+   - **v3 → v4:** Relaxed `unit` cap (`30 → 48`), aligned Critic post-patch caps with `verifier.ts` (`12` params / `14` aux), added 1-retry Critic AST self-repair, and added `verifyAndExtractLoops()`, lifting verified Critic patches `20% (1/5) → 85.7% (6/7)` with `0` HTTP 429s.
+   - **v4 → v5:** Fixed `MAX_AST_DEPTH` precedence-fallthrough bug caught on `C-02`, relaxed `FeedbackLoopSchema.id` cap (`24 → 48`), compacted Critic JSON input by ~75% (`10.2 KB → ~2.6 KB`) for Groq's `8,000 TPM` ceiling, and decoupled critique metadata validation from individual `ModelPatch` verification — lifting overall benchmark pass rate to **`9/10`** and Critic patch validity to **`8/9 (88.9%)`**.
 
 ---
 
 ## 3. Architectural Decisions & Independent Review Resolutions
 
-Before coding, two independent read-only architecture critics audited `docs/ARCHITECTURE_SPEC.md` and drove four decisive improvements:
-1. **Unified Single-Runtime TypeScript Engine:** Consolidated planned Python (FastAPI) + TypeScript engines into one shared `src/engine/` package imported directly by both the Hono Node server and the React frontend—eliminating cross-language RK4/PRNG parity drift and simplifying Docker deployment to a single `node:22-slim` image.
-2. **Hugging Face Spaces Iframe Compatibility:** Removed `X-Frame-Options: SAMEORIGIN` (which blocks `huggingface.co` from embedding `*.hf.space`) in favor of `Content-Security-Policy: frame-ancestors 'self' https://huggingface.co https://*.hf.space`.
-3. **Async Split Synthesis + Critique Pipeline:** Split `POST /api/synthesize` (~2–5s) from async `POST /api/critique`, so users receive an interactive simulation immediately and a critic rate-limit never blocks or discards a compiled world.
-4. **60fps Drag Architecture & Bundled Offline Presets:** Bundled 4 pre-verified showcase worlds (`src/shared/presets.ts`) for instant 0ms first paint even during cold starts or upstream quota exhaustion; slider dragging runs only compiled-RPN deterministic RK4 (`<1ms`), debouncing Monte Carlo (`N=48`) and Sensitivity Tornado (`90ms`).
-5. **Preflight Provider Verification:** Verified live endpoints before coding—confirmed Groq's `gpt-oss-120b` (`0.76s`) and `qwen/qwen3.8-27b` (`0.74s`) JSON mode worked cleanly, while Hugging Face Inference Providers returned HTTP `402` (credits required), prompting our multi-model Groq bucket failover + offline preset resilience design.
+1. **Unified Single-Runtime TypeScript Engine:** Consolidated server and browser math into one pure TypeScript `src/engine/` package — eliminating cross-language RK4/PRNG parity drift.
+2. **Zero-Key Dual Edge Architecture (HF Static Space + Cloudflare Worker):** Because Hugging Face free accounts restrict Spaces to `sdk: "static"`, we split our Hono API into an edge-safe `src/server/api.ts` deployed to **Cloudflare Workers** (`https://causalforge-api.ramzi-alashmali-0.workers.dev`, `153 KiB` gzipped, `10–27 ms` cold start, encrypted `GROQ_API_KEY` Worker secret, strict CORS allowlist for HF Space, `cf-connecting-ip` rate limiting) while keeping `src/server/index.ts` for local Node/Docker self-hosting and browser BYOK as a silent fallback if rate-limited or offline.
+3. **Async Split Synthesis + Critique Pipeline & Race Guards:** Split `POST /api/synthesize` (`~5–9s`) from async `POST /api/critique`, guarded by monotonic sequence tokens and `AbortController` so switching worlds mid-request never overwrites state.
+4. **Safe Post-Patch Equation Editing:** Manual equation edits in `InspectorPanel` layer cleanly on top of active Red-Team patches (`baseModel -> applyVerifiedPatches -> manualEquationOverrides -> verifyModel`) with root `<ErrorBoundary>` protection, eliminating any crash risk when editing equations that reference patch-injected symbols.
+5. **60fps Drag Architecture & 6 Bundled Worlds:** Bundled 4 curated worlds (`src/shared/presets.ts`) + 2 unedited recorded AI runs (`src/shared/liveShowcase.ts`) for instant 0ms first paint; slider dragging runs synchronous compiled-RPN RK4 (`<1ms`), debouncing Monte Carlo (`N=48`) and Sensitivity Tornado (`90ms`).
 
 ---
 
@@ -44,21 +45,21 @@ Before coding, two independent read-only architecture critics audited `docs/ARCH
 
 | Library / Asset | Version | License | Role |
 | --- | --- | --- | --- |
-| React / React DOM | `19.x` | MIT | Interactive UI workbench |
-| Vite | `6.x` | MIT | Frontend bundler & dev server |
-| TypeScript | `5.8` | Apache-2.0 | End-to-end static typing |
-| Hono & `@hono/node-server` | `4.7` / `1.13` | MIT | Lightweight HTTP API & static file server |
-| Zod | `3.24` | MIT | Runtime schema validation for LLM outputs & API boundaries |
-| Lucide React | `0.511` | ISC | Minimal vector UI icons |
-| Vitest | `3.2` | MIT | Automated unit, security, and analytical ODE accuracy tests |
+| React / React DOM | `^19.0.0` | MIT | Interactive UI workbench |
+| Vite | `^6.2.0` | MIT | Frontend bundler & dev server |
+| TypeScript | `^5.8.2` | Apache-2.0 | End-to-end static typing |
+| Hono / `@hono/node-server` | `^4.7.4` / `^2.1.11` | MIT | Edge-compatible Cloudflare Worker & local Node HTTP API |
+| Zod | `^4.6.7` | MIT | Runtime schema validation for LLM outputs & API boundaries |
+| Lucide React | `^0.511.0` | ISC | Minimal vector UI icons |
+| Vitest | `^3.0.9` | MIT | Automated unit, security, optimizer, Worker CORS & RK4 tests |
 | Space Grotesk & IBM Plex Mono | Google Fonts | SIL OFL 1.1 | Technical UI & tabular monospace equation typography |
 
 ---
 
 ## 5. AI Assistance Disclosure
 
-- **Development Assistance:** Built with the Antigravity AI coding assistant (used for architecture critique orchestration, TypeScript implementation, unit/eval test scaffolding, headless Chrome verification, and documentation). Every requirement, verification run, visual audit, and submission decision was reviewed and confirmed by Ramzi Alashmali.
-- **Runtime AI Components:** Live custom scenario compilation uses Groq-hosted `openai/gpt-oss-120b` (Architect) and `qwen/qwen3.8-27b` (Red-Team Critic) with `openai/gpt-oss-20b` failover. All mathematical integration (RK4, Monte Carlo, Tornado sensitivity) and causal edge/polarity derivation execute deterministically without LLMs.
+- **Development Assistance:** Built with the Antigravity AI coding assistant (used for dual independent architecture & judge-perspective audits, TypeScript implementation, unit/eval test scaffolding, headless Chrome CDP verification, and documentation). Every requirement, live deployment, benchmark run, visual audit, and submission decision was reviewed and owned by Ramzi Alashmali.
+- **Runtime AI Components:** Live custom scenario compilation uses Groq-hosted `openai/gpt-oss-120b` (Architect) and `qwen/qwen3.8-27b` (Red-Team Critic) with `openai/gpt-oss-20b` failover via our Cloudflare Worker API. All ODE integration (RK4), Monte Carlo envelopes, Tornado sensitivity, policy goal-seek optimization, and causal edge/cycle/polarity derivation execute deterministically without LLMs.
 
 ---
 
@@ -66,14 +67,15 @@ Before coding, two independent read-only architecture critics audited `docs/ARCH
 
 ### 2026-12-09
 - Pulled official competition rules, deadline (`2026-12-11T04:45:00Z`), judging weights, and submission checklist via Devpost MCP; verified Devpost registration (`ai-openbuild`).
-- Drafted `docs/ARCHITECTURE_SPEC.md`, executed dual independent architecture reviews (`egm-zoom-out` + `egm-design`), and ran live Groq/HF preflight checks.
-- Implemented unified TypeScript neuro-symbolic core (`src/engine/`), 4 mathematically calibrated presets with verified Red-Team patches (`src/shared/presets.ts`), and 15/15 passing Vitest unit/security/analytical-RK4 tests (`npm audit --omit=dev`: 0 vulnerabilities).
-- Built Hono API (`src/server/`) and editorial-scientific React workbench (`src/frontend/`).
-- Verified live rendered UI in headless Chrome CDP across desktop (`1440×980`) and mobile (`390×844`): fixed initial mobile overflow (`0px` overflow confirmed), Sensitivity header spacing, and inner auxiliary graph ring radius; captured 5 clean screenshots (`0` console errors, `0` uncaught exceptions).
-- Ran stratified 10-case live AI evaluation iterations (`evals/run_eval.ts`), refined compiler caps & continuous-rate prompt rules based on real failure diagnostics, and documented honest failure modes in `docs/EVALUATION.md`.
+- Drafted `docs/ARCHITECTURE_SPEC.md`, executed dual independent architecture reviews (`egm-zoom-out` + `egm-design`), and verified live Groq/HF endpoints before coding.
+- Implemented unified TypeScript neuro-symbolic core (`src/engine/`), 4 mathematically calibrated presets (`src/shared/presets.ts`), Hono API (`src/server/`), editorial-scientific React workbench (`src/frontend/`), and initial 15/15 Vitest suite (`npm audit --omit=dev`: 0 vulnerabilities).
+- Ran headless Chrome CDP verification and v2→v3 stratified live benchmarks (`6/10 → 8/10`).
 
-### 2026-12-10 — Championship Upgrade Pass & Live Deployment
-- Published public GitHub repository (`RAMZI0TO99/causalforge`) and free public Hugging Face Static Space (`https://rzo0to99-causalforge.static.hf.space/`); verified live deployment in headless Chrome (`0` console errors, `0` uncaught exceptions).
-- Added dual-mode browser AI support (optional in-memory BYOK Groq key directly via CORS on static hosting) plus live zero-`eval()` ODE equation editing and 1-click `Test eval() block` security demonstration.
-- Added synced **Play/Pause timeline scrubber** driving live stock level meters and flow-weighted causal graph edges, **3-way Pinned Snapshot comparison**, `#s=` shareable URL hash state, **2 unedited live-compiled `gpt-oss-120b` + `qwen/qwen3.8-27b` benchmark worlds** (`src/shared/liveShowcase.ts`), and an in-app **AI Eval (8/10) & Honest Failure Explorer** modal.
-- Expanded Vitest suite to **17/17 passing tests**; synthesized an **89-second neural-narrated `720p` walkthrough video** (`edge-tts` `en-US-AndrewNeural` + H.264) and updated animated walkthrough GIF (`444 KB`).
+### 2026-12-10 — Championship Hardening, Browser Optimizer & Zero-Key Edge Deployment
+- Published public GitHub repository (`RAMZI0TO99/causalforge`) and Hugging Face Static Space (`https://rzo0to99-causalforge.static.hf.space/`); produced an 89-second neural-narrated `720p` walkthrough video (`https://www.youtube.com/watch?v=iKyJeSoGU2w`) and animated GIF (`444 KB`).
+- Executed a deep 4-part self-audit (2 fresh independent judge-persona reviews + live Chrome CDP inspection + Devpost payload audit) and resolved every P0/P1/P2 finding:
+  - Deployed stateless **Cloudflare Worker edge API** (`https://causalforge-api.ramzi-alashmali-0.workers.dev`, `153 KiB` gzipped, encrypted `GROQ_API_KEY` secret) and wired it into the HF Static Space — giving judges **zero-key live AI synthesis and async Red-Team Critique** on the public demo.
+  - Added **deterministic AST cycle verification** (`verifyAndExtractLoops()`), fixed the `MAX_AST_DEPTH` precedence-fallthrough bug, added Critic AST self-repair + decoupled patch schema validation, and compacted Critic prompts by ~75%.
+  - Built `<25ms` **browser Policy Optimizer** (`src/engine/optimizer.ts`) with automatic A/B baseline pinning.
+  - Fixed post-patch equation-edit WSOD crash, added `AbortController` race guards, fixed causal graph dimming trap & auxiliary truncation, separated chart hover vs. locked scrubber, synced selected stock across Tornado/Summary, wired `EvalModal` directly to `evals/latest_results.json` with WCAG focus trap, and simplified primary UI copy.
+- Expanded Vitest suite to **22/22 passing tests** (`0` prod vulnerabilities); ran v4 & v5 live benchmarks reaching **`9/10`** overall pass rate and **`8/9` (88.9%)** verified Critic patches; re-captured clean recorded AI showcase worlds (`src/shared/liveShowcase.ts`); verified the live HF Space + Cloudflare Worker end-to-end in headless Chrome (`0` console logs, `0` `>=400` requests, `0` exceptions, `0px` mobile overflow, live zero-key synthesis verified in `9.1s`).

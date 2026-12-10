@@ -152,6 +152,7 @@ async function main() {
       record.title = synthBody.model.title;
       record.architectModel = synthBody.telemetry.architectModel;
       record.repairAttempts = synthBody.telemetry.repairAttempts;
+      record.repairDiagnostics = synthBody.telemetry.repairDiagnostics;
       record.synthLatencyMs = synthBody.telemetry.latencyMs;
       record.stockCount = synthBody.model.stocks.length;
       record.paramCount = synthBody.model.parameters.length;
@@ -171,7 +172,7 @@ async function main() {
         : null;
 
       if (tc.runCritic) {
-        await sleep(5000);
+        await sleep(8000);
         const critRes = await app.request("/api/critique", {
           method: "POST",
           headers,
@@ -182,6 +183,7 @@ async function main() {
           record.criticStatus = 200;
           record.criticModel = critBody.telemetry.criticModel;
           record.criticLatencyMs = critBody.telemetry.latencyMs;
+          record.criticRepairAttempts = critBody.telemetry.criticRepairAttempts ?? 0;
           record.critiqueCount = critBody.telemetry.totalCritiques;
           record.verifiedPatches = critBody.telemetry.verifiedPatches;
           record.strippedInvalidPatches = critBody.telemetry.strippedInvalidPatches;
@@ -212,7 +214,7 @@ async function main() {
 
     // Respect Groq 8,000 TPM free-tier ceiling cleanly across back-to-back live calls
     if (i < EVAL_CASES.length - 1 && synthRes.status !== 422) {
-      await sleep(17000);
+      await sleep(22000);
     }
   }
 

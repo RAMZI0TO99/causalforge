@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Activity, Pause, Pin, PinOff, Play } from "lucide-react";
 import type { CausalModel } from "../../../engine/schema.ts";
 import type {
@@ -56,10 +57,14 @@ export function TrajectoryChart({
   isPlaying,
   onTogglePlay,
 }: Props) {
+  // Transient hover crosshair separates preview from locked scrubIndex so leaving the chart restores final readout cleanly
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+
   const stock = model.stocks.find((s) => s.id === selectedStockId) ?? model.stocks[0];
   const times = intervention.times;
   const maxIdx = Math.max(0, times.length - 1);
-  const safeIdx = Math.max(0, Math.min(maxIdx, scrubIndex));
+  const safeScrub = Math.max(0, Math.min(maxIdx, scrubIndex));
+  const displayIdx = hoverIndex !== null ? Math.max(0, Math.min(maxIdx, hoverIndex)) : safeScrub;
 
   const baseVals = baseline.series[stock.id] ?? [];
   const intVals = intervention.series[stock.id] ?? [];
@@ -132,47 +137,56 @@ export function TrajectoryChart({
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((frac) => yMin + frac * (yMax - yMin));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((frac) => frac * maxT);
 
-  const inspectT = times[safeIdx] ?? 0;
-  const inspectBase = baseVals[safeIdx] ?? 0;
-  const inspectInt = intVals[safeIdx] ?? 0;
-  const inspectPinned = pinnedVals ? pinnedVals[safeIdx] : null;
-  const inspectP10 = env?.p10[safeIdx] ?? inspectInt;
-  const inspectP90 = env?.p90[safeIdx] ?? inspectInt;
+  const inspectT = times[displayIdx] ?? 0;
+  const inspectBase = baseVals[displayIdx] ?? 0;
+  const inspectInt = intVals[displayIdx] ?? 0;
+  const inspectPinned = pinnedVals ? pinnedVals[displayIdx] : null;
+  const inspectP10 = env?.p10[displayIdx] ?? inspectInt;
+  const inspectP90 = env?.p90[displayIdx] ?? inspectInt;
 
-  const handlePointerMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (isPlaying) return;
+  const indexFromPointer = (e: React.MouseEvent<SVGSVGElement>): number => {
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = ((e.clientX - rect.left) / rect.width) * W;
     const clamped = Math.max(padL, Math.min(W - padR, relX));
     const ratio = (clamped - padL) / plotW;
-    const idx = Math.round(ratio * maxIdx);
-    onScrubIndex(Math.max(0, Math.min(maxIdx, idx)));
+    return Math.max(0, Math.min(maxIdx, Math.round(ratio * maxIdx)));
   };
+
+  const canPin = Boolean(pinnedSnapshot) || hasLeversChanged || activePatchCount > 0;
 
   return (
     <section className="panel" aria-labelledby="traj-heading">
       <div className="panel-header">
         <h2 id="traj-heading" className="panel-title">
           <Activity size={17} aria-hidden="true" />
-          Counterfactual trajectories
+          What-if forecast
         </h2>
         <div className="telemetry-strip">
           <span className="telemetry-pill">
             t = {inspectT.toFixed(1)} {model.time_unit}
           </span>
           <span className="telemetry-pill">
-            {hasLeversChanged ? "Intervention" : "Active"}:{" "}
+            {hasLeversChanged ? "What-if" : "Forecast"}:{" "}
             <strong>
               {fmt(inspectInt)} {stock.unit}
             </strong>
           </span>
-          <span className="telemetry-pill">
-            P10–P90: {fmt(inspectP10)}–{fmt(inspectP90)}
+          <span
+            className="telemetry-pill"
+            title="Middle 80% range (10th to 90th percentile) across 48 randomized Monte Carlo runs"
+          >
+            Likely range (80%): {fmt(inspectP10)}–{fmt(inspectP90)}
           </span>
           <button
             type="button"
             className="btn-secondary"
             style={{ minHeight: 26, padding: "2px 9px", fontSize: "0.76rem" }}
+            disabled={!canPin}
+            title={
+              canPin
+                ? "Freeze the current curve so you can compare it side-by-side against another slider plan"
+                : "Move a slider or apply a Red-Team fix first to pin a scenario for A/B comparison"
+            }
             onClick={onTogglePinSnapshot}
           >
             {pinnedSnapshot ? (
@@ -183,17 +197,17 @@ export function TrajectoryChart({
             ) : (
               <>
                 <Pin size={12} aria-hidden="true" />
-                Pin snapshot
+                Pin A/B scenario
               </>
             )}
           </button>
         </div>
       </div>
 
-      <div className="stock-pills" role="group" aria-label="Select state variable to plot">
+      <div className="stock-pills" role="group" aria-label="Select tracked metric to plot">
         {model.stocks.map((st) => {
-          const bVal = baseline.series[st.id]?.[safeIdx] ?? 0;
-          const iVal = intervention.series[st.id]?.[safeIdx] ?? 0;
+          const bVal = baseline.series[st.id]?.[displayIdx] ?? 0;
+          const iVal = intervention.series[st.id]?.[displayIdx] ?? 0;
           const diff = iVal - bVal;
           const isSelected = st.id === stock.id;
           return (
@@ -224,8 +238,19 @@ export function TrajectoryChart({
           className="chart-svg"
           viewBox={`0 0 ${W} ${H}`}
           role="img"
-          aria-label={`Counterfactual trajectory chart for ${stock.label} in ${stock.unit} over ${model.horizon} ${model.time_unit}`}
-          onMouseMove={handlePointerMove}
+          aria-label={`What-if forecast chart for ${stock.label} in ${stock.unit} over ${model.horizon} ${model.time_unit}`}
+          style={{ cursor: "crosshair" }}
+          onMouseMove={(e) => {
+            if (!isPlaying) setHoverIndex(indexFromPointer(e));
+          }}
+          onMouseLeave={() => setHoverIndex(null)}
+          onClick={(e) => {
+            if (!isPlaying) {
+              const idx = indexFromPointer(e);
+              setHoverIndex(null);
+              onScrubIndex(idx);
+            }
+          }}
         >
           {yTicks.map((val, i) => {
             const y = yOf(val);
@@ -350,14 +375,13 @@ export function TrajectoryChart({
           />
         </svg>
 
-        {/* Synced Time Scrubber Bar */}
         <div className="scrubber-bar">
           <button
             type="button"
             className="btn-secondary"
             style={{ minHeight: 28, padding: "2px 10px", fontSize: "0.78rem" }}
             onClick={onTogglePlay}
-            aria-label={isPlaying ? "Pause timeline playback" : "Play timeline animation"}
+            aria-label={isPlaying ? "Pause timeline animation" : "Play timeline animation"}
           >
             {isPlaying ? (
               <>
@@ -367,7 +391,7 @@ export function TrajectoryChart({
             ) : (
               <>
                 <Play size={12} aria-hidden="true" />
-                Play flow
+                Play timeline
               </>
             )}
           </button>
@@ -382,10 +406,16 @@ export function TrajectoryChart({
             min={0}
             max={maxIdx}
             step={1}
-            value={safeIdx}
-            onChange={(e) => onScrubIndex(Number(e.target.value))}
+            value={safeScrub}
+            onChange={(e) => {
+              setHoverIndex(null);
+              onScrubIndex(Number(e.target.value));
+            }}
           />
-          <span className="mono-num" style={{ fontSize: "0.78rem", color: "var(--ink-secondary)", whiteSpace: "nowrap" }}>
+          <span
+            className="mono-num"
+            style={{ fontSize: "0.78rem", color: "var(--ink-secondary)", whiteSpace: "nowrap" }}
+          >
             t = {inspectT.toFixed(1)} / {model.horizon} {model.time_unit}
           </span>
         </div>
@@ -393,15 +423,19 @@ export function TrajectoryChart({
         <div className="chart-legend">
           <span className="legend-item">
             <span className="legend-swatch" style={{ background: "#2355D6" }} />
-            {hasLeversChanged ? "Your intervention" : "Simulated trajectory"}
+            {hasLeversChanged ? "Your what-if plan" : "Active forecast"}
           </span>
           <span className="legend-item">
             <span className="legend-swatch legend-swatch--dashed" />
-            Baseline (default levers)
+            {activePatchCount > 0
+              ? "Patched baseline (default levers)"
+              : hasLeversChanged
+                ? "Baseline (default levers)"
+                : "Baseline (drag a slider to compare)"}
           </span>
           <span className="legend-item">
             <span className="legend-swatch legend-swatch--ribbon" />
-            Monte Carlo (P10–P90, {monteCarlo.runs} runs)
+            Likely range (80%, {monteCarlo.runs} runs)
           </span>
           {pinnedSnapshot && (
             <span className="legend-item">
@@ -418,7 +452,7 @@ export function TrajectoryChart({
                 className="legend-swatch"
                 style={{ borderTop: "2px dotted #C23523", height: 0 }}
               />
-              Pre-patch model
+              Original pre-patch model
             </span>
           )}
         </div>
@@ -427,7 +461,10 @@ export function TrajectoryChart({
       <div className="divergence-box" aria-live="polite">
         <div>{divergence.summaryText}</div>
         {pinnedSnapshot && (
-          <div className="mono-num" style={{ marginTop: 5, fontSize: "0.8rem", color: "var(--accent-viridian)" }}>
+          <div
+            className="mono-num"
+            style={{ marginTop: 5, fontSize: "0.8rem", color: "var(--accent-viridian)" }}
+          >
             vs. {pinnedSnapshot.label} (final {stock.label}):{" "}
             {(() => {
               const pFin = pinnedSnapshot.result.metrics[stock.id]?.final ?? 0;
