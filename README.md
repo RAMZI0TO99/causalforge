@@ -5,7 +5,7 @@
 > **Live Zero-Key Interactive Demo:** https://rzo0to99-causalforge.static.hf.space/  
 > **Live Edge API (Cloudflare Worker):** https://causalforge-api.ramzi-alashmali-0.workers.dev/api/health  
 > **Hugging Face Space:** https://huggingface.co/spaces/rzo0to99/causalforge  
-> **Walkthrough Video (89s Narrated Demo):** https://www.youtube.com/watch?v=iKyJeSoGU2w ([local 720p MP4](assets/demo/causalforge-walkthrough.mp4))
+> **Walkthrough Video (2m Narrated Demo):** https://www.youtube.com/watch?v=Yfs_stjMHrA ([local 720p MP4](assets/demo/causalforge-walkthrough.mp4))
 
 ![CausalForge interactive walkthrough](assets/demo/causalforge-walkthrough.gif)
 

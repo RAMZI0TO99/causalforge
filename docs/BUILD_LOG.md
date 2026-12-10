@@ -72,7 +72,7 @@
 - Ran headless Chrome CDP verification and v2→v3 stratified live benchmarks (`6/10 → 8/10`).
 
 ### 2026-12-10 — Championship Hardening, Browser Optimizer & Zero-Key Edge Deployment
-- Published public GitHub repository (`RAMZI0TO99/causalforge`) and Hugging Face Static Space (`https://rzo0to99-causalforge.static.hf.space/`); produced an 89-second neural-narrated `720p` walkthrough video (`https://www.youtube.com/watch?v=iKyJeSoGU2w`) and animated GIF (`444 KB`).
+- Published public GitHub repository (`RAMZI0TO99/causalforge`) and Hugging Face Static Space (`https://rzo0to99-causalforge.static.hf.space/`); produced a 2m 08s neural-narrated `720p` walkthrough video (`https://www.youtube.com/watch?v=Yfs_stjMHrA`) and animated GIF (`564 KB`).
 - Executed a deep 4-part self-audit (2 fresh independent judge-persona reviews + live Chrome CDP inspection + Devpost payload audit) and resolved every P0/P1/P2 finding:
   - Deployed stateless **Cloudflare Worker edge API** (`https://causalforge-api.ramzi-alashmali-0.workers.dev`, `153 KiB` gzipped, encrypted `GROQ_API_KEY` secret) and wired it into the HF Static Space — giving judges **zero-key live AI synthesis and async Red-Team Critique** on the public demo.
   - Added **deterministic AST cycle verification** (`verifyAndExtractLoops()`), fixed the `MAX_AST_DEPTH` precedence-fallthrough bug, added Critic AST self-repair + decoupled patch schema validation, and compacted Critic prompts by ~75%.

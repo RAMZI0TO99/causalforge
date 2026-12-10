@@ -12,7 +12,7 @@ Turn plain-English scenarios into live, zero-key verified ODE simulations with a
 - **Live Zero-Key Demo URL (HF Static Space + Cloudflare Worker API):** https://rzo0to99-causalforge.static.hf.space/
 - **Hugging Face Space Page:** https://huggingface.co/spaces/rzo0to99/causalforge
 - **Public Repository URL:** https://github.com/RAMZI0TO99/causalforge
-- **Demo Video (89s Narrated Walkthrough on YouTube):** https://www.youtube.com/watch?v=iKyJeSoGU2w
+- **Demo Video (2m Narrated Walkthrough on YouTube):** https://www.youtube.com/watch?v=Yfs_stjMHrA
 - **Live Edge API Health Check:** https://causalforge-api.ramzi-alashmali-0.workers.dev/api/health
 
 ## Built With (Tags)
