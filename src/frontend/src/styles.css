@@ -1016,6 +1016,108 @@ textarea:focus-visible,
   color: var(--accent-cobalt);
 }
 
+.mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-toggle-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.mode-toggle-btn--active {
+  background: var(--bg-surface);
+  color: var(--accent-cobalt);
+  box-shadow: 0 1px 2px rgba(15, 27, 45, 0.08);
+}
+
+.phase-axis-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  margin-left: auto;
+}
+.phase-axis-select select {
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 4px 7px;
+}
+
+.scorecard-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+.scorecard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.scorecard-table th,
+.scorecard-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.scorecard-table th {
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.scorecard-row--active td {
+  background: rgba(35, 85, 214, 0.05);
+}
+
+.live-test-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.live-test-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  min-height: 28px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.live-test-chip:hover:not(:disabled) {
+  border-color: var(--accent-cobalt);
+  color: var(--accent-cobalt);
+  background: var(--accent-cobalt-soft);
+}
+.live-test-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .spin {
   animation: spin 1s linear infinite;
 }
