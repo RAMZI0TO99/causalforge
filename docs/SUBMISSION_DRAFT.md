@@ -12,6 +12,7 @@ Turn messy real-world scenarios into executable system-dynamics simulations with
 - **Live Demo URL (public, zero login wall):** https://rzo0to99-causalforge.static.hf.space/
 - **Hugging Face Space Page:** https://huggingface.co/spaces/rzo0to99/causalforge
 - **Public Repository URL:** https://github.com/RAMZI0TO99/causalforge
+- **Demo Video (89s Narrated Walkthrough on YouTube):** https://www.youtube.com/watch?v=iKyJeSoGU2w
 - **Visual Walkthrough (GIF & 720p MP4 in repo):** https://github.com/RAMZI0TO99/causalforge/blob/main/assets/demo/causalforge-walkthrough.mp4
 
 ## Built With (Tags)
@@ -84,4 +85,4 @@ AI performs **two distinct, irreplaceable roles** tightly bounded by determinist
 - [x] Public GitHub repo published (`https://github.com/RAMZI0TO99/causalforge`)
 - [x] Public Hugging Face Static Space deployed & verified live in Chrome (`https://rzo0to99-causalforge.static.hf.space/`)
 - [x] Interactive walkthrough GIF + 720p MP4 recorded & verified (`assets/demo/causalforge-walkthrough.mp4`)
-- [ ] Final Devpost project created, gallery uploaded & submitted via Devpost MCP before `2026-12-11T04:45:00Z`
+- [x] Final Devpost project created, gallery + YouTube walkthrough uploaded & submitted via Devpost MCP (`https://devpost.com/software/causalforge-9mvw0u`)
