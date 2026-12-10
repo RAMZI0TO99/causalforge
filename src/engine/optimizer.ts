@@ -1,5 +1,5 @@
 /**
- * Deterministic <25ms Policy Goal-Seek Optimizer running over compiled flat-RPN RK4 rollouts.
+ * Deterministic browser-local Policy Goal-Seek Optimizer running over compiled flat-RPN RK4 rollouts.
  * Zero LLM tokens: combines seeded Latin-Hypercube global search + coordinate-descent polish.
  */
 import type { Parameter } from "./schema.ts";
@@ -41,7 +41,11 @@ function snapToStep(p: Parameter, raw: number): number {
   const steps = Math.round((clamped - p.min) / p.step);
   const snapped = p.min + steps * p.step;
   const bounded = Math.max(p.min, Math.min(p.max, snapped));
-  return Number(bounded.toFixed(6));
+  // Preserve full precision for narrow slider steps (even when step < 1e-6)
+  const stepDecimals =
+    p.step > 0 && p.step < 1 ? Math.ceil(-Math.log10(p.step)) + 2 : 6;
+  const decimals = Math.min(12, Math.max(6, stepDecimals));
+  return Number(bounded.toFixed(decimals));
 }
 
 export function optimizePolicy(

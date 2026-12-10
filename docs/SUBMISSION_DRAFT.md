@@ -6,7 +6,7 @@
 **CausalForge**
 
 ## Tagline
-Turn plain-English scenarios into live, zero-key verified ODE simulations with a <25ms policy optimizer, Monte Carlo ribbons, and a Red-Team AI critic.
+Turn plain-English scenarios into live, zero-key verified ODE simulations with a fast browser policy optimizer, 2D phase portraits, and a Red-Team AI critic.
 
 ## Links
 - **Live Zero-Key Demo URL (HF Static Space + Cloudflare Worker API):** https://rzo0to99-causalforge.static.hf.space/
@@ -31,7 +31,7 @@ Traditional System Dynamics software (Vensim, Stella) solves those questions rig
 
 ### What It Does
 1. **Zero-Key Plain-English to Verified ODEs:** Type any real-world system and click **Build model** (backed live on our public Hugging Face Space by a stateless Cloudflare Worker edge API—zero login or API key needed), or explore **6 instant zero-latency worlds**: 4 curated flagship scenarios (*Viral App on a Free API Tier*, *Campus Coffee Shop vs. Competitor*, *Finals Cramming vs. Sleep Burnout*, *Urban Bike Lane Tipping Point*) plus **2 unedited recorded AI runs** (*University Dining Hall Peak-Off-Peak Discounts* and *Open-Source Maintainer Burnout*).
-2. **60fps What-If Workbench + `<25ms` Browser Policy Optimizer:** Drag any policy lever to fork a live counterfactual (`Baseline` vs. `Pinned A/B` vs. `Your What-If Plan`) with 48-run **Monte Carlo 80% likely ranges**, **Sensitivity Tornado** bars synced to your selected metric, UTF-8 `#s=` **Share state** permalinks, and 1-click **Auto-optimize (Maximize / Minimize)** running 130+ deterministic RK4 rollouts in browser memory (zero LLM tokens) with automatic before/after curve pinning.
+2. **60fps What-If Workbench, Browser Policy Optimizer & 2D Phase Portrait:** Drag any policy lever to fork a live counterfactual (`Baseline` vs. `Pinned A/B` vs. `Your What-If Plan`) with 48-run **Monte Carlo 80% likely ranges**, **Sensitivity Tornado** bars synced to your selected metric, a **Multi-Stock Tradeoff Scorecard**, UTF-8 `#s=` **Share state** permalinks (for the 6 bundled worlds: world ID, levers & patch IDs), 1-click **Auto-optimize (Maximize / Minimize)** running 134 deterministic RK4 rollouts locally in the browser (zero LLM tokens — measured `30 ms` warm / `~285 ms` cold JIT) with automatic before/after curve pinning, and a 60fps **2D Phase Portrait (`Time series` | `Phase portrait`)** with directional flow arrows.
 3. **AST-Derived Causal Loop Graph & Verified Directed Cycles:** Instead of trusting an LLM to draw a separate diagram that contradicts its equations, CausalForge extracts every link directly from parsed math ASTs, computes `+`/`-`/`0` polarity via multi-point finite differences (`∂f/∂x`), and runs deterministic directed-cycle verification to strip LLM-hallucinated ghost feedback loops. Scrub or press **Play timeline** to watch live stock cap meters and strength-weighted causal links evolve over time.
 4. **Independent Cross-Model Red-Team Critic + 1-Click Verified Fixes:** A separate model family (`qwen/qwen3.8-27b`) audits both the compiled equations and real RK4 trajectory diagnostics to expose missing feedback loops and failure regimes—returning AST-verified **1-click fixes** (with a 1-retry patch self-repair loop) that mutate the live simulation and dynamically inject new policy levers.
 5. **Live Zero-`eval()` Equation Editor & Live-Imported Benchmark Explorer:** Open **Equations & limits** to edit any ODE live (even alongside active Red-Team fixes) or click **Test `eval()` block** to watch the AST gate reject unsafe code deterministically. Click **Benchmark (9/10)** in the header to inspect our complete 10-case stratified evaluation imported directly from `evals/latest_results.json`.
@@ -55,7 +55,7 @@ AI performs **two distinct, irreplaceable roles** tightly bounded by determinist
 ---
 
 ### Testing, Iterative Benchmark Progression & Honest Failure Cases
-- **Deterministic Suite (`npm test`):** **22/22 passing** Vitest tests covering AST injection blocking, nested `clamp(...tanh(...))` parsing, ghost-loop stripping, exact RK4 accuracy against analytical `S₀·e^(rt)` within `10⁻⁴`, policy optimizer bounds & determinism, all 6 bundled worlds + composed patches, and Cloudflare Worker CORS/canonical cache hashing. Production `npm audit --omit=dev`: **0 vulnerabilities**.
+- **Deterministic Suite (`npm test`):** **25/25 passing** Vitest tests covering AST injection blocking, nested `clamp(...tanh(...))` parsing, ghost-loop stripping, 10-node expanded-loop schema self-consistency, no-op/unknown-target patch rejection, exact non-integer horizon RK4 accuracy, narrow-slider policy optimization, all 6 bundled worlds + composed patches, and Cloudflare Worker CORS/exact-prompt cache invalidation, plus tracked [`tests/verify_live_browser.mjs`](../tests/verify_live_browser.mjs). Production `npm audit --omit=dev`: **0 vulnerabilities**.
 - **Live Space Verification (Headless Chrome CDP):** Tested `https://rzo0to99-causalforge.static.hf.space/` end-to-end on desktop (`1440×980`) and mobile (`390×844`): **0 console logs/warnings**, **0 `>=400` requests**, **0 uncaught exceptions**, **0px mobile overflow**, zero-key live build + Auto-optimize (`+466.3%`) + post-patch equation editing + `#s=` permalink all verified live.
 - **10-Case Stratified Live Benchmark (`evals/run_eval.ts`):** Iterative compiler/parser/prompt improvements lifted performance from **`6/10` (v2) → `8/10` (v3, 20% Critic patches) → `8/10` (v4, 85.7% Critic patches) → `9/10` (v5: `6/7` = 85.7% compile, `4/7` first-pass, `3/3` adversarial blocks, `8/9` = 88.9% verified Critic patches, `0` HTTP 429s, `6.7s` avg latency)**.
 
@@ -69,9 +69,9 @@ AI performs **two distinct, irreplaceable roles** tightly bounded by determinist
 ---
 
 ### Credits, Licenses & AI Assistance Disclosure
-- **Work Completed During AI OpenBuild:** 100% of `src/`, `tests/`, `evals/`, and `docs/` built fresh during Dec 9–10, 2026.
+- **Work Completed During AI OpenBuild:** 100% of `src/`, `tests/`, `evals/`, and `docs/` built fresh during Dec 9–10, 2026 (MIT License).
 - **Hosted Models:** `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b` (Apache-2.0, inference via Groq).
-- **Open-Source Stack & Hosting:** React 19.0 (MIT), Vite 6.2 (MIT), TypeScript 5.8 (Apache-2.0), Hono 4.7 & `@hono/node-server` 2.1 (MIT), Zod 4.6 (MIT), Lucide React 0.511 (ISC), Vitest 3.0 (MIT), Space Grotesk & IBM Plex Mono (SIL OFL 1.1), Hugging Face Static Spaces, Cloudflare Workers; walkthrough narration synthesized via Microsoft Edge Neural TTS (`edge-tts`).
+- **Open-Source Stack & Hosting (lockfile-resolved):** React `19.3.1` (MIT), Vite `6.4.6` (MIT), TypeScript `5.9.3` (Apache-2.0), Hono `4.13.24` & `@hono/node-server` `2.1.11` (MIT), Zod `4.6.7` (MIT), Lucide React `0.511.0` (ISC), Vitest `3.2.7` (MIT), Space Grotesk & IBM Plex Mono (SIL OFL 1.1), Hugging Face Static Spaces, Cloudflare Workers; walkthrough narration synthesized offline via `edge-tts` (LGPL-3.0 CLI tool, not bundled in application code).
 - **AI Coding Assistance:** Built by Ramzi Alashmali with Antigravity AI coding assistant used for architecture & judge-perspective reviews, implementation assistance, automated browser verification, and documentation; all design decisions, evaluations, and final verification owned by the author.
 
 ### Team & Roles

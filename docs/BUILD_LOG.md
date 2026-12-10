@@ -23,7 +23,7 @@
 1. **Zero `eval()` Neuro-Symbolic Boundary (`src/engine/math.ts`):** All LLM-authored equations are treated as untrusted input. A custom recursive-descent parser compiles expressions into flat RPN bytecode over `Float64Array` registers with strict allowlisted functions (`min, max, clamp, abs, sqrt, exp, log, tanh`), bounded exponentiation/division guards, max length `300`, max AST nesting depth `20` (counting genuine structural nesting, not precedence fall-throughs), and max nodes `80`.
 2. **AST-Derived Graph Faithfulness & Ghost-Loop Elimination (`src/engine/verifier.ts`):** Causal edges are extracted deterministically from parsed AST identifiers; edge polarity (`+` / `-` / `0`) is computed across 4 simulation timestamps via central finite differences `∂rhs/∂source`. `verifyAndExtractLoops()` verifies every declared feedback loop against real directed AST cycles, computes exact `reinforcing`/`balancing` polarity from `-` edge parity, strips ghost loops, and auto-extracts elementary cycles when needed.
 3. **Deterministic Active-Lever Check & Stiff Oscillation Detection:** Every slider parameter must appear in at least one equation reaching a stock (directly or via acyclic auxiliaries), preventing dead sliders. Post-rollout sign-flip oscillation checks flag numerically stiff ODEs.
-4. **Deterministic `<25ms` Browser Policy Optimizer (`src/engine/optimizer.ts`):** Combines seeded Mulberry32 Latin-Hypercube global sampling (`110` candidates) with 2 rounds of coordinate-descent polish over compiled RPN RK4 rollouts (`~134` evaluations in `15–51 ms`, zero LLM tokens), automatically pinning the pre-optimization baseline curve for instant A/B comparison.
+4. **Deterministic Browser-Local Policy Optimizer (`src/engine/optimizer.ts`):** Combines seeded Mulberry32 Latin-Hypercube global sampling (`110` candidates) with 2 rounds of coordinate-descent polish over compiled RPN RK4 rollouts (`~134` evaluations, zero LLM tokens — measured `30–51 ms` warm / `~285 ms` cold JIT first click; exact runtime displayed live), preserving dynamic step precision and automatically pinning the pre-optimization baseline curve for instant A/B comparison.
 5. **Empirical Eval-Driven Prompt & Compiler Calibration (`v2 → v5`):**
    - **v2 → v3:** Added explicit continuous-rate rule (*"NEVER reference `dt` inside equations"*) and relaxed Architect `maxParams` (`5 → 8`), lifting pass rate `6/10 → 8/10`.
    - **v3 → v4:** Relaxed `unit` cap (`30 → 48`), aligned Critic post-patch caps with `verifier.ts` (`12` params / `14` aux), added 1-retry Critic AST self-repair, and added `verifyAndExtractLoops()`, lifting verified Critic patches `20% (1/5) → 85.7% (6/7)` with `0` HTTP 429s.
@@ -34,25 +34,27 @@
 ## 3. Architectural Decisions & Independent Review Resolutions
 
 1. **Unified Single-Runtime TypeScript Engine:** Consolidated server and browser math into one pure TypeScript `src/engine/` package — eliminating cross-language RK4/PRNG parity drift.
-2. **Zero-Key Dual Edge Architecture (HF Static Space + Cloudflare Worker):** Because Hugging Face free accounts restrict Spaces to `sdk: "static"`, we split our Hono API into an edge-safe `src/server/api.ts` deployed to **Cloudflare Workers** (`https://causalforge-api.ramzi-alashmali-0.workers.dev`, `153 KiB` gzipped, `10–27 ms` cold start, encrypted `GROQ_API_KEY` Worker secret, strict CORS allowlist for HF Space, `cf-connecting-ip` rate limiting) while keeping `src/server/index.ts` for local Node/Docker self-hosting and browser BYOK as a silent fallback if rate-limited or offline.
-3. **Async Split Synthesis + Critique Pipeline & Race Guards:** Split `POST /api/synthesize` (`~5–9s`) from async `POST /api/critique`, guarded by monotonic sequence tokens and `AbortController` so switching worlds mid-request never overwrites state.
-4. **Safe Post-Patch Equation Editing:** Manual equation edits in `InspectorPanel` layer cleanly on top of active Red-Team patches (`baseModel -> applyVerifiedPatches -> manualEquationOverrides -> verifyModel`) with root `<ErrorBoundary>` protection, eliminating any crash risk when editing equations that reference patch-injected symbols.
+2. **Zero-Key Dual Edge Architecture (HF Static Space + Cloudflare Worker):** Because Hugging Face free accounts restrict Spaces to `sdk: "static"`, we split our Hono API into an edge-safe `src/server/api.ts` deployed to **Cloudflare Workers** (`https://causalforge-api.ramzi-alashmali-0.workers.dev`, `153 KiB` gzipped, `10–27 ms` cold start, encrypted `GROQ_API_KEY` Worker secret, strict CORS allowlist for HF Space, per-isolate in-memory sliding-window rate limiting keyed on `cf-connecting-ip`, and exact-prompt critique caching) while keeping `src/server/index.ts` (with automatic local `.env` loading) for local Node/Docker self-hosting and browser BYOK as a silent fallback if rate-limited or offline.
+3. **Async Split Synthesis + Critique Pipeline & Full Race Guards:** Split `POST /api/synthesize` (`~5–9s`) from async `POST /api/critique`, guarding **both** requests with monotonic sequence tokens and `AbortController` so switching worlds mid-request aborts in-flight synthesis/critiques and never overwrites newer state.
+4. **Safe Post-Patch Equation Editing & Zero Silent Fallback:** Manual equation edits in `InspectorPanel` layer cleanly on top of active Red-Team patches (`baseModel -> applyVerifiedPatches -> manualEquationOverrides -> verifyModel`) with root `<ErrorBoundary>` protection, client-side re-verification before loading any compiled model, and explicit diagnostic alerts (never silently substituting a fallback preset). `#s=` shareable permalinks cover the 6 bundled worlds (encoding world ID, lever values, and active Red-Team patch IDs).
 5. **60fps Drag Architecture & 6 Bundled Worlds:** Bundled 4 curated worlds (`src/shared/presets.ts`) + 2 unedited recorded AI runs (`src/shared/liveShowcase.ts`) for instant 0ms first paint; slider dragging runs synchronous compiled-RPN RK4 (`<1ms`), debouncing Monte Carlo (`N=48`) and Sensitivity Tornado (`90ms`).
 
 ---
 
 ## 4. Open-Source Libraries & Assets
 
-| Library / Asset | Version | License | Role |
+| Library / Asset | Resolved Version (`package-lock.json`) | License | Role |
 | --- | --- | --- | --- |
-| React / React DOM | `^19.0.0` | MIT | Interactive UI workbench |
-| Vite | `^6.2.0` | MIT | Frontend bundler & dev server |
-| TypeScript | `^5.8.2` | Apache-2.0 | End-to-end static typing |
-| Hono / `@hono/node-server` | `^4.7.4` / `^2.1.11` | MIT | Edge-compatible Cloudflare Worker & local Node HTTP API |
-| Zod | `^4.6.7` | MIT | Runtime schema validation for LLM outputs & API boundaries |
-| Lucide React | `^0.511.0` | ISC | Minimal vector UI icons |
-| Vitest | `^3.0.9` | MIT | Automated unit, security, optimizer, Worker CORS & RK4 tests |
+| React / React DOM | `19.3.1` (`^19.0.0`) | MIT | Interactive UI workbench |
+| Vite | `6.4.6` (`^6.2.0`) | MIT | Frontend bundler & dev server |
+| TypeScript | `5.9.3` (`^5.8.2`) | Apache-2.0 | End-to-end static typing |
+| Hono / `@hono/node-server` | `4.13.24` / `2.1.11` | MIT | Edge-compatible Cloudflare Worker & local Node HTTP API |
+| Zod | `4.6.7` (`^4.6.7`) | MIT | Runtime schema validation for LLM outputs & API boundaries |
+| Lucide React | `0.511.0` (`^0.511.0`) | ISC | Minimal vector UI icons |
+| Vitest | `3.2.7` (`^3.0.9`) | MIT | Automated unit, security, optimizer, Worker CORS & RK4 tests |
 | Space Grotesk & IBM Plex Mono | Google Fonts | SIL OFL 1.1 | Technical UI & tabular monospace equation typography |
+| `edge-tts` (offline CLI) | PyPI (`en-US-AndrewNeural`) | LGPL-3.0 | Offline voiceover synthesis for walkthrough MP4 (not bundled in app) |
+| CausalForge Project Source | `1.0.0` | MIT ([`LICENSE`](../LICENSE)) | Original application, engine, tests, evals & docs |
 
 ---
 
@@ -76,6 +78,6 @@
 - Executed a deep 4-part self-audit (2 fresh independent judge-persona reviews + live Chrome CDP inspection + Devpost payload audit) and resolved every P0/P1/P2 finding:
   - Deployed stateless **Cloudflare Worker edge API** (`https://causalforge-api.ramzi-alashmali-0.workers.dev`, `153 KiB` gzipped, encrypted `GROQ_API_KEY` secret) and wired it into the HF Static Space — giving judges **zero-key live AI synthesis and async Red-Team Critique** on the public demo.
   - Added **deterministic AST cycle verification** (`verifyAndExtractLoops()`), fixed the `MAX_AST_DEPTH` precedence-fallthrough bug, added Critic AST self-repair + decoupled patch schema validation, and compacted Critic prompts by ~75%.
-  - Built `<50ms` **browser Policy Optimizer** (`src/engine/optimizer.ts`) with automatic A/B baseline pinning, a real-time **2D Phase Portrait (`Time series` | `Phase portrait`)** with directional flow arrows, a **Multi-Stock Tradeoff Scorecard**, and **3 one-click Live AI & Guardrail demo chips** (`Electric shuttles` live build in `5.0s`, `Chess puzzle` refusal, `0ms` prompt-injection block).
-  - Fixed post-patch equation-edit WSOD crash, added `AbortController` race guards, fixed causal graph dimming trap & auxiliary truncation, separated chart hover vs. locked scrubber, synced selected stock across Tornado/Summary, wired `EvalModal` directly to `evals/latest_results.json` with WCAG focus trap, and simplified primary UI copy.
-- Expanded Vitest suite to **22/22 passing tests** (`0` prod vulnerabilities); ran v4 & v5 live benchmarks reaching **`9/10`** overall pass rate and **`8/9` (88.9%)** verified Critic patches; re-captured clean recorded AI showcase worlds (`src/shared/liveShowcase.ts`); verified the live HF Space + Cloudflare Worker end-to-end in headless Chrome (`0` console logs, `0` `>=400` requests, `0` exceptions, `0px` mobile overflow, live zero-key synthesis verified in `9.1s`).
+  - Built a fast **browser-local Policy Optimizer** (`src/engine/optimizer.ts`, e.g., `30 ms` warm / `~285 ms` cold JIT for 134 RK4 rollouts) with automatic A/B baseline pinning, a real-time **2D Phase Portrait (`Time series` | `Phase portrait`)** with directional flow arrows, a **Multi-Stock Tradeoff Scorecard**, and **3 one-click Live AI & Guardrail demo chips** (`Electric shuttles` live build in `5.0s`, `Chess puzzle` refusal, `0ms` prompt-injection block preserving user draft).
+  - Resolved every finding from an independent Codex judge audit: fixed post-verification expanded-loop schema self-consistency (`FeedbackLoopSchema.nodes` max `8 -> 20` + final schema assertion + client recheck gate), rejected unknown-target & zero-change no-op patches in `applyVerifiedPatches()`, guarded in-flight synthesis with `AbortController` + sequence token, added exact final partial-step RK4 integration for non-integer horizons, preserved narrow-slider optimizer precision, keyed Critic caching directly on exact prompt text, added automatic local `.env` loading in `src/server/index.ts`, added MIT `LICENSE`, and added tracked `tests/verify_live_browser.mjs`.
+- Expanded Vitest suite to **25/25 passing tests** (`0` prod vulnerabilities); ran v4 & v5 live benchmarks reaching **`9/10`** overall pass rate and **`8/9` (88.9%)** verified Critic patches (`5/6` on preferred `qwen/qwen3.8-27b`, `3/3` on `openai/gpt-oss-20b` failover); verified the live HF Space + Cloudflare Worker end-to-end in headless Chrome (`0` console logs, `0` unexpected `>=400` requests, `0` exceptions, `0px` mobile overflow).

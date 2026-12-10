@@ -73,31 +73,40 @@ export function isAllowedCorsOrigin(origin: string | undefined): boolean {
   return false;
 }
 
-/**
- * Pure-JS canonical fingerprint of full CausalModel structure (stocks, parameters, auxiliaries, bounds, horizon, dt)
- * so critique caching never returns stale critiques after any parameter/bound/auxiliary edit.
- */
-export function canonicalModelHash(model: CausalModel): string {
-  const canonical = JSON.stringify({
-    id: model.id,
-    horizon: model.horizon,
-    dt: model.dt,
-    primary: model.primary_stock_id,
-    stocks: model.stocks.map((s) => [s.id, s.initial, s.min, s.max, s.equation]),
-    parameters: model.parameters.map((p) => [p.id, p.value, p.min, p.max, p.step]),
-    auxiliaries: model.auxiliaries.map((a) => [a.id, a.equation]),
-  });
+export function hashString(input: string): string {
   // Dual 32-bit FNV-1a hash (fast, deterministic, zero Node crypto dependency for Cloudflare Workers)
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
-  for (let i = 0; i < canonical.length; i++) {
-    const ch = canonical.charCodeAt(i);
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
     h1 ^= ch;
     h1 = Math.imul(h1, 0x01000193) >>> 0;
     h2 ^= ch + (i & 255);
     h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
   }
   return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * Pure-JS canonical fingerprint covering every CausalModel field sent to the Red-Team Critic
+ * (including units, time_unit, assumptions, feedback_loops, bounds, and equations).
+ */
+export function canonicalModelHash(model: CausalModel): string {
+  const canonical = JSON.stringify({
+    id: model.id,
+    title: model.title,
+    summary: model.summary,
+    horizon: model.horizon,
+    dt: model.dt,
+    time_unit: model.time_unit,
+    primary: model.primary_stock_id,
+    stocks: model.stocks.map((s) => [s.id, s.unit, s.initial, s.min, s.max, s.equation]),
+    parameters: model.parameters.map((p) => [p.id, p.unit, p.value, p.min, p.max, p.step]),
+    auxiliaries: model.auxiliaries.map((a) => [a.id, a.unit, a.equation]),
+    feedback_loops: model.feedback_loops.map((l) => [l.id, l.type, l.nodes]),
+    assumptions: model.assumptions,
+  });
+  return hashString(canonical);
 }
 
 class SlidingWindowLimiter {
@@ -556,7 +565,14 @@ export function createApiApp(options: ApiAppOptions = {}) {
       );
     }
 
-    const cacheKey = `crit:v3:${canonicalModelHash(baseVerified.model)}`;
+    // Compute exact Critic prompt first and key cache directly on it so stale audits are impossible
+    const sensitivity = runSensitivity(baseVerified.compiled);
+    const userMsg = buildCriticUserMessage(
+      baseVerified.model,
+      baseVerified.baseline,
+      sensitivity
+    );
+    const cacheKey = `crit:v4:${hashString(userMsg)}`;
     const cached = critiqueCache.get(cacheKey);
     if (cached) {
       return c.json({
@@ -583,13 +599,6 @@ export function createApiApp(options: ApiAppOptions = {}) {
     const apiKey = getKey(c);
     const t0 = Date.now();
     try {
-      const sensitivity = runSensitivity(baseVerified.compiled);
-      const userMsg = buildCriticUserMessage(
-        baseVerified.model,
-        baseVerified.baseline,
-        sensitivity
-      );
-
       let llmRes = await callGroqJsonWithFailover(
         CRITIC_MODELS,
         [

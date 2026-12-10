@@ -22,6 +22,26 @@ export function resolveGroqKey(): string | null {
   const envKey = process.env.GROQ_API_KEY?.trim();
   if (envKey) return envKey;
 
+  // Support local .env file seamlessly when running `npm start` or `npm run dev:server`
+  const dotenvPath = path.resolve(process.cwd(), ".env");
+  if (fs.existsSync(dotenvPath)) {
+    const raw = fs.readFileSync(dotenvPath, "utf-8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx === -1) continue;
+      const k = trimmed.slice(0, eqIdx).trim();
+      if (k === "GROQ_API_KEY") {
+        const val = trimmed
+          .slice(eqIdx + 1)
+          .trim()
+          .replace(/^["']|["']$/g, "");
+        if (val) return val;
+      }
+    }
+  }
+
   // Optional local dev helper path via env var (never hardcoded in source)
   const keyFile = process.env.GROQ_API_KEY_FILE?.trim();
   if (keyFile && fs.existsSync(keyFile)) {

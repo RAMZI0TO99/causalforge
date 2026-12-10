@@ -155,7 +155,7 @@ export function runDeterministic(
   for (let i = 0; i < nAux; i++) auxSeries[compiled.topoAux[i].id] = new Array(steps + 1);
 
   for (let step = 0; step <= steps; step++) {
-    const t = Number((step * dt).toFixed(6));
+    const t = step === steps ? model.horizon : Number(Math.min(model.horizon, step * dt).toFixed(6));
     times[step] = t;
 
     // Evaluate auxiliaries & k1 at current clamped state
@@ -170,27 +170,30 @@ export function runDeterministic(
 
     if (step === steps) break;
 
+    const nextT = step === steps - 1 ? model.horizon : Math.min(model.horizon, (step + 1) * dt);
+    const stepDt = Math.max(1e-9, nextT - t);
+
     // RK4 substep 2 (clamped intermediate states)
     for (let i = 0; i < nStocks; i++) {
-      tmp[i] = clampStock(model.stocks[i], state[i] + 0.5 * dt * k1[i]);
+      tmp[i] = clampStock(model.stocks[i], state[i] + 0.5 * stepDt * k1[i]);
     }
-    evalAuxAndRates(compiled, t + 0.5 * dt, tmp, regs, k2, counters);
+    evalAuxAndRates(compiled, t + 0.5 * stepDt, tmp, regs, k2, counters);
 
     // RK4 substep 3
     for (let i = 0; i < nStocks; i++) {
-      tmp[i] = clampStock(model.stocks[i], state[i] + 0.5 * dt * k2[i]);
+      tmp[i] = clampStock(model.stocks[i], state[i] + 0.5 * stepDt * k2[i]);
     }
-    evalAuxAndRates(compiled, t + 0.5 * dt, tmp, regs, k3, counters);
+    evalAuxAndRates(compiled, t + 0.5 * stepDt, tmp, regs, k3, counters);
 
     // RK4 substep 4
     for (let i = 0; i < nStocks; i++) {
-      tmp[i] = clampStock(model.stocks[i], state[i] + dt * k3[i]);
+      tmp[i] = clampStock(model.stocks[i], state[i] + stepDt * k3[i]);
     }
-    evalAuxAndRates(compiled, t + dt, tmp, regs, k4, counters);
+    evalAuxAndRates(compiled, t + stepDt, tmp, regs, k4, counters);
 
     // Combine & clamp
     for (let i = 0; i < nStocks; i++) {
-      const nextRaw = state[i] + (dt / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+      const nextRaw = state[i] + (stepDt / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
       const st = model.stocks[i];
       if (!Number.isFinite(nextRaw)) {
         state[i] = NaN;

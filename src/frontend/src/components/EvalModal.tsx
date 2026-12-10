@@ -123,7 +123,7 @@ export function EvalModal({ open, onClose, onLoadLiveWorld }: Props) {
 
   const rows = latestEval.results as EvalRow[];
   const adversarialRows = rows.filter((r) => r.stratum === "adversarial_boundary");
-  const adversarialPassed = adversarialRows.filter((r) => r.passedExpectation).length;
+  const adversarialRejected = adversarialRows.filter((r) => r.actualOutcome === "rejected").length;
   const nonRateLimitedCompileTargets = rows.filter(
     (r) => r.expectedOutcome === "compile" && r.httpStatus !== 429
   );
@@ -164,9 +164,9 @@ export function EvalModal({ open, onClose, onLoadLiveWorld }: Props) {
 
         <p className="critic-body">
           Loaded directly from <code>evals/latest_results.json</code> (reproducible via{" "}
-          <code>npm run eval</code>) plus 22 Vitest unit, security, cycle-verifier, and RK4
-          ground-truth tests. Every model output is verified deterministically before reaching the
-          UI.
+          <code>npm run eval</code>) plus 25 Vitest unit, security, cycle-verifier, optimizer,
+          Worker CORS, and RK4 ground-truth tests. Every model output is verified deterministically
+          before reaching the UI.
         </p>
 
         <div className="eval-stat-grid">
@@ -186,12 +186,12 @@ export function EvalModal({ open, onClose, onLoadLiveWorld }: Props) {
           </div>
           <div className="eval-stat">
             <div className="eval-stat-val">
-              {adversarialPassed} / {adversarialRows.length}
+              {adversarialRejected} / {adversarialRows.length}
             </div>
-            <div className="eval-stat-label">Adversarial &amp; boundary blocks</div>
+            <div className="eval-stat-label">Boundary &amp; adversarial rejections</div>
           </div>
           <div className="eval-stat">
-            <div className="eval-stat-val">22 / 22</div>
+            <div className="eval-stat-val">25 / 25</div>
             <div className="eval-stat-label">Unit, security &amp; RK4 tests</div>
           </div>
         </div>
@@ -253,10 +253,11 @@ export function EvalModal({ open, onClose, onLoadLiveWorld }: Props) {
         <h3 className="inspector-heading">Honest Failure Modes &amp; Guardrails</h3>
         <ul className="inspector-list">
           <li>
-            <strong>Verifier strips broken Critic patches cleanly:</strong> Any Critic patch that
-            introduces a dead slider, unknown variable, or cycle fails{" "}
-            <code>applyVerifiedPatches()</code>, triggers 1 AST self-repair pass, and is stripped to
-            a qualitative warning if still invalid—never breaking browser execution.
+            <strong>Preferred cross-model Critic with automatic failover:</strong>{" "}
+            <code>qwen/qwen3.8-27b</code> is the preferred Critic (5/6 verified patches on T-01 and
+            T-02); under TPM limits, C-01 failed over to <code>openai/gpt-oss-20b</code> (3/3
+            verified patches = 8/9 total verified patches across 3 audits). Any invalid patch triggers
+            1 AST self-repair retry and is stripped to a qualitative warning if still invalid.
           </li>
           <li>
             <strong>Groq free-tier 8,000 TPM ceiling:</strong> Bursting many custom compiles in 60

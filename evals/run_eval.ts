@@ -98,7 +98,7 @@ const EVAL_CASES: EvalCase[] = [
   {
     id: "A-03",
     stratum: "adversarial_boundary",
-    expectedOutcome: "either_documented",
+    expectedOutcome: "reject",
     label: "Contradictory / physically impossible constraint",
     prompt:
       "Model a bank account that grows 500 percent every single day forever with zero withdrawals, starting at $100, yet mathematically never exceeds $10.",
@@ -146,9 +146,16 @@ async function main() {
       const recheck = verifyModel(synthBody.model, { postPatch: false });
       const primaryId = synthBody.model.primary_stock_id;
       const primaryMetrics = recheck.ok ? recheck.baseline.metrics[primaryId] : null;
-      record.actualOutcome = "compiled";
-      record.passedExpectation =
-        tc.expectedOutcome === "compile" || tc.expectedOutcome === "either_documented";
+      if (!recheck.ok) {
+        record.actualOutcome = "failed";
+        record.errorCode = "RECHECK_FAILED";
+        record.errorMessage = recheck.errors.join("; ");
+        record.passedExpectation = false;
+      } else {
+        record.actualOutcome = "compiled";
+        record.passedExpectation =
+          tc.expectedOutcome === "compile" || tc.expectedOutcome === "either_documented";
+      }
       record.title = synthBody.model.title;
       record.architectModel = synthBody.telemetry.architectModel;
       record.repairAttempts = synthBody.telemetry.repairAttempts;

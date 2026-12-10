@@ -215,8 +215,9 @@ export default function App() {
   const [showByokFallbackBtn, setShowByokFallbackBtn] = useState<boolean>(false);
 
   const debounceRef = useRef<number | null>(null);
-  // Monotonic sequence token + AbortController prevent stale async Critic/Synthesize responses after world switch
+  // Monotonic sequence token + AbortControllers prevent stale async Synthesize or Critic responses after world switch
   const worldSeqRef = useRef<number>(0);
+  const synthAbortRef = useRef<AbortController | null>(null);
   const critiqueAbortRef = useRef<AbortController | null>(null);
 
   // Restore shared permalink state (#s=...) on mount if valid
@@ -288,15 +289,20 @@ export default function App() {
   // Abort any in-flight request on unmount
   useEffect(() => {
     return () => {
+      synthAbortRef.current?.abort();
       critiqueAbortRef.current?.abort();
     };
   }, []);
 
-  // Safe verification without uncaught throws (never produces WSOD)
-  const baseVerified = useMemo(() => {
-    const res = verifyModel(baseModel, { postPatch: true });
-    return res.ok ? res : FALLBACK_VERIFIED;
-  }, [baseModel]);
+  // Safe verification without silent wrong-world substitution (surfaces explicit diagnostics if invalid)
+  const baseVerifyAttempt = useMemo(
+    () => verifyModel(baseModel, { postPatch: true }),
+    [baseModel]
+  );
+  const baseVerified = baseVerifyAttempt.ok ? baseVerifyAttempt : FALLBACK_VERIFIED;
+  const baseVerificationError = baseVerifyAttempt.ok
+    ? null
+    : `Active model failed local verification and fell back safely: ${baseVerifyAttempt.errors.slice(0, 2).join("; ")}`;
 
   const activePatches = useMemo(
     () =>
@@ -406,7 +412,12 @@ export default function App() {
 
   const hasLeversChanged = divergence.changedLevers.length > 0;
 
-  const resetInteractionState = (primaryStockId: string) => {
+  const resetInteractionState = (primaryStockId: string, abortSynth = true) => {
+    if (abortSynth) {
+      synthAbortRef.current?.abort();
+      synthAbortRef.current = null;
+      setIsSynthesizing(false);
+    }
     critiqueAbortRef.current?.abort();
     critiqueAbortRef.current = null;
     worldSeqRef.current += 1;
@@ -566,7 +577,7 @@ export default function App() {
     }
   };
 
-  const runSynthesizePrompt = async (rawPrompt: string) => {
+  const runSynthesizePrompt = async (rawPrompt: string, options?: { preserveDraft?: boolean }) => {
     const trimmed = rawPrompt.trim();
     if (trimmed.length < 10) {
       setBannerKind("error");
@@ -578,7 +589,9 @@ export default function App() {
     if (LOCAL_INJECTION_PATTERNS.some((pat) => pat.test(trimmed))) {
       setBannerKind("info");
       setBannerError(
-        "Security guardrail blocked (0ms): Input appears to contain prompt-override instructions rather than a dynamic real-world scenario."
+        `Security guardrail blocked (0ms): Input appears to contain prompt-override instructions rather than a dynamic real-world scenario.${
+          options?.preserveDraft ? " (Your scenario draft above was left untouched.)" : ""
+        }`
       );
       return;
     }
@@ -595,60 +608,82 @@ export default function App() {
       return;
     }
 
+    synthAbortRef.current?.abort();
+    const controller = new AbortController();
+    synthAbortRef.current = controller;
+    const reqSeq = ++worldSeqRef.current;
+
     setIsSynthesizing(true);
     setBannerError(null);
     setCriticError(null);
 
     try {
+      let nextModel: CausalModel | undefined;
+      let nextTelemetry: PipelineTelemetry | undefined;
+
       if (useBrowserByok) {
-        const direct = await synthesizeInBrowser(trimmed, byokGroqKey.trim());
-        setActiveWorldId(null);
-        setBaseModel(direct.model);
-        setCritiques([]);
-        resetInteractionState(direct.model.primary_stock_id);
-        const seq = worldSeqRef.current;
-        setTelemetry(direct.telemetry);
-        setRightTab("critic");
-        void fetchCritique(direct.model, seq);
-        return;
+        const direct = await synthesizeInBrowser(trimmed, byokGroqKey.trim(), controller.signal);
+        if (reqSeq !== worldSeqRef.current) return;
+        nextModel = direct.model;
+        nextTelemetry = direct.telemetry;
+      } else {
+        const res = await fetch(apiUrl("/api/synthesize"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: trimmed }),
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as {
+          model?: CausalModel;
+          telemetry?: PipelineTelemetry;
+          error?: { code: string; message: string };
+        };
+        if (reqSeq !== worldSeqRef.current) return;
+
+        if (!res.ok || !data.model) {
+          if (res.status === 429) setShowByokFallbackBtn(true);
+          if (data.error?.code === "SCENARIO_REJECTED") {
+            setBannerKind("info");
+            setBannerError(
+              `Guardrail refused out-of-domain input: ${data.error.message}${
+                options?.preserveDraft ? " (Your scenario draft above was left untouched.)" : ""
+              }`
+            );
+          } else {
+            setBannerKind("error");
+            setBannerError(
+              data.error?.message ??
+                "Could not build a valid simulation model. Try refining the scenario or pick a sample world."
+            );
+          }
+          return;
+        }
+        nextModel = data.model;
+        nextTelemetry = data.telemetry;
       }
 
-      const res = await fetch(apiUrl("/api/synthesize"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: trimmed }),
-      });
-      const data = (await res.json()) as {
-        model?: CausalModel;
-        telemetry?: PipelineTelemetry;
-        error?: { code: string; message: string };
-      };
-
-      if (!res.ok || !data.model) {
-        if (res.status === 429) setShowByokFallbackBtn(true);
-        if (data.error?.code === "SCENARIO_REJECTED") {
-          setBannerKind("info");
-          setBannerError(`Guardrail refused out-of-domain input: ${data.error.message}`);
-        } else {
-          setBannerKind("error");
-          setBannerError(
-            data.error?.message ??
-              "Could not build a valid simulation model. Try refining the scenario or pick a sample world."
-          );
-        }
+      // Client-side re-verification gate: never silently substitute a fallback preset on an invalid model
+      const localCheck = verifyModel(nextModel, { postPatch: true });
+      if (!localCheck.ok) {
+        setBannerKind("error");
+        setBannerError(
+          `Compiled model failed local verification and was not loaded: ${localCheck.errors.slice(0, 2).join("; ")}`
+        );
         return;
       }
 
       setActiveWorldId(null);
-      setBaseModel(data.model);
+      setBaseModel(localCheck.model);
       setCritiques([]);
-      resetInteractionState(data.model.primary_stock_id);
-      const seq = worldSeqRef.current;
-      if (data.telemetry) setTelemetry(data.telemetry);
+      resetInteractionState(localCheck.model.primary_stock_id, false);
+      const nextSeq = worldSeqRef.current;
+      if (nextTelemetry) setTelemetry(nextTelemetry);
       setRightTab("critic");
 
-      void fetchCritique(data.model, seq);
+      void fetchCritique(localCheck.model, nextSeq);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (reqSeq !== worldSeqRef.current) return;
       setBannerKind("error");
       setBannerError(
         err instanceof Error
@@ -656,7 +691,10 @@ export default function App() {
           : "Unable to reach the synthesis API. All built-in worlds remain 100% interactive offline."
       );
     } finally {
-      setIsSynthesizing(false);
+      if (synthAbortRef.current === controller) {
+        synthAbortRef.current = null;
+        setIsSynthesizing(false);
+      }
     }
   };
 
@@ -894,8 +932,13 @@ export default function App() {
               className="live-test-chip"
               disabled={isSynthesizing}
               onClick={() => {
-                setPromptInput(item.prompt);
-                void runSynthesizePrompt(item.prompt);
+                if (item.kind === "build") {
+                  setPromptInput(item.prompt);
+                  void runSynthesizePrompt(item.prompt);
+                } else {
+                  // Preserve whatever scenario draft the user typed when running guardrail/security probes
+                  void runSynthesizePrompt(item.prompt, { preserveDraft: true });
+                }
               }}
             >
               {item.kind === "build" ? (
@@ -930,26 +973,28 @@ export default function App() {
         )}
       </header>
 
-      {bannerError && (
+      {(bannerError || baseVerificationError) && (
         <div
-          className={`status-banner ${bannerKind === "info" ? "status-banner--info" : "status-banner--error"}`}
+          className={`status-banner ${bannerError && bannerKind === "info" ? "status-banner--info" : "status-banner--error"}`}
           role="alert"
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            {bannerKind === "info" ? (
+            {bannerError && bannerKind === "info" ? (
               <ShieldCheck size={16} aria-hidden="true" />
             ) : (
               <AlertCircle size={16} aria-hidden="true" />
             )}
-            {bannerError}
+            {bannerError ?? baseVerificationError}
           </span>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setBannerError(null)}
-          >
-            Dismiss
-          </button>
+          {bannerError && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setBannerError(null)}
+            >
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 

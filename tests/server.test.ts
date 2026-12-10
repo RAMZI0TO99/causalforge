@@ -106,7 +106,7 @@ describe("Server Security, CORS, Worker Entry & Input Boundaries", () => {
     expect(longRes.status).toBe(422);
   });
 
-  it("invalidates canonicalModelHash whenever parameter values, bounds, auxiliaries, or horizon change", () => {
+  it("invalidates canonicalModelHash whenever parameter values, bounds, auxiliaries, units, time_unit, assumptions, or horizon change", () => {
     const base = PRESET_SCENARIOS[0].model;
     const hBase = canonicalModelHash(base);
 
@@ -121,10 +121,19 @@ describe("Server Security, CORS, Worker Entry & Input Boundaries", () => {
         i === 0 ? { ...a, equation: `${a.equation} + 0` } : a
       ),
     };
+    const unitChanged = {
+      ...base,
+      stocks: base.stocks.map((s, i) => (i === 0 ? { ...s, unit: "accounts" } : s)),
+    };
+    const timeUnitChanged = { ...base, time_unit: "weeks" };
+    const assumptionChanged = { ...base, assumptions: [...base.assumptions, "Extra assumption"] };
 
     expect(canonicalModelHash(paramChanged)).not.toBe(hBase);
     expect(canonicalModelHash(horizonChanged)).not.toBe(hBase);
     expect(canonicalModelHash(auxChanged)).not.toBe(hBase);
+    expect(canonicalModelHash(unitChanged)).not.toBe(hBase);
+    expect(canonicalModelHash(timeUnitChanged)).not.toBe(hBase);
+    expect(canonicalModelHash(assumptionChanged)).not.toBe(hBase);
   });
 
   it("extracts JSON cleanly even if wrapped in think blocks or markdown fences", () => {

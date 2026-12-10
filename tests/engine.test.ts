@@ -398,6 +398,141 @@ describe("Deterministic Browser Policy Optimizer & Target-Stock Divergence", () 
     expect(div.primaryStockId).toBe(secondStock.id);
     expect(div.primaryLabel).toBe(secondStock.label);
   });
+
+  it("preserves full precision on ultra-narrow sliders (step < 1e-6) without collapsing candidates", () => {
+    const narrowModel = {
+      id: "narrow-slider",
+      title: "Narrow Slider Precision",
+      summary: "Tests optimizer precision for tiny parameter step sizes.",
+      domain: "Math",
+      time_unit: "days",
+      horizon: 10,
+      dt: 1.0,
+      primary_stock_id: "stock_y",
+      stocks: [
+        { id: "stock_y", label: "Stock Y", unit: "u", initial: 1, min: 0, max: 100, equation: "1e7 * tiny_k", description: "Linear growth." },
+        { id: "stock_z", label: "Stock Z", unit: "u", initial: 1, min: 0, max: 100, equation: "z_rate", description: "Observer." },
+      ],
+      parameters: [
+        { id: "tiny_k", label: "Tiny K", unit: "1/d", value: 5e-8, min: 1e-8, max: 1e-7, step: 1e-8, uncertainty_pct: 0.1, description: "Tiny gain." },
+        { id: "dummy_p", label: "Scale", unit: "1", value: 1, min: 0.5, max: 1.5, step: 0.1, uncertainty_pct: 0.1, description: "Used in Z." },
+      ],
+      auxiliaries: [
+        { id: "z_rate", label: "Z Rate", unit: "u/d", equation: "dummy_p * 0.1 * stock_y", description: "Scaled Z." },
+      ],
+      feedback_loops: [],
+      assumptions: ["Synthetic precision test."],
+      known_limitations: ["None."],
+    };
+    const verified = verifyModel(narrowModel);
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) return;
+
+    const opt = optimizePolicy(verified.compiled, {}, { stockId: "stock_y", goal: "maximize", metric: "final" });
+    expect(opt.overrides.tiny_k).toBeCloseTo(1e-7, 10);
+    expect(opt.bestOutcome).toBeGreaterThan(opt.baseOutcome + 4);
+  });
+
+  it("integrates exact non-integer horizons (e.g., horizon=5.2, dt=1.0) through the full horizon", () => {
+    const fracModel = {
+      id: "frac-horizon",
+      title: "Non-Integer Horizon Check",
+      summary: "Verifies final partial RK4 step reaches exact horizon.",
+      domain: "Math",
+      time_unit: "days",
+      horizon: 5.2,
+      dt: 1.0,
+      primary_stock_id: "stock_s",
+      stocks: [
+        { id: "stock_s", label: "Stock S", unit: "u", initial: 0, min: 0, max: 100, equation: "rate_s", description: "Constant inflow." },
+        { id: "stock_w", label: "Stock W", unit: "u", initial: 1, min: 0, max: 100, equation: "rate_w * 0.1", description: "Companion." },
+      ],
+      parameters: [
+        { id: "rate_s", label: "Rate S", unit: "u/d", value: 2, min: 1, max: 5, step: 0.5, uncertainty_pct: 0.1, description: "Rate S." },
+        { id: "rate_w", label: "Rate W", unit: "u/d", value: 1, min: 0.5, max: 2, step: 0.5, uncertainty_pct: 0.1, description: "Rate W." },
+      ],
+      auxiliaries: [],
+      feedback_loops: [],
+      assumptions: ["Constant rate."],
+      known_limitations: ["None."],
+    };
+    const verified = verifyModel(fracModel);
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) return;
+
+    expect(verified.baseline.times[verified.baseline.times.length - 1]).toBeCloseTo(5.2, 6);
+    expect(verified.baseline.metrics.stock_s.final).toBeCloseTo(10.4, 5);
+  });
+
+  it("satisfies verifyModel self-consistency on 10-node expanded loops and rejects unknown/no-op patches", () => {
+    // 5 stocks + 5 auxiliaries forming a 10-node closed ring: s1->a1->s2->a2->s3->a3->s4->a4->s5->a5->s1
+    const ringModel = {
+      id: "ring-10",
+      title: "10-Node Expanded Cycle Test",
+      summary: "Ensures verified expanded loops always pass schema re-verification.",
+      domain: "Systems",
+      time_unit: "days",
+      horizon: 10,
+      dt: 0.5,
+      primary_stock_id: "s1",
+      stocks: [
+        { id: "s1", label: "S1", unit: "u", initial: 10, min: 0, max: 500, equation: "k1 * a5 - 0.1 * s1", description: "S1" },
+        { id: "s2", label: "S2", unit: "u", initial: 10, min: 0, max: 500, equation: "k2 * a1 - 0.1 * s2", description: "S2" },
+        { id: "s3", label: "S3", unit: "u", initial: 10, min: 0, max: 500, equation: "a2 - 0.1 * s3", description: "S3" },
+        { id: "s4", label: "S4", unit: "u", initial: 10, min: 0, max: 500, equation: "a3 - 0.1 * s4", description: "S4" },
+        { id: "s5", label: "S5", unit: "u", initial: 10, min: 0, max: 500, equation: "a4 - 0.1 * s5", description: "S5" },
+      ],
+      parameters: [
+        { id: "k1", label: "K1", unit: "1/d", value: 0.5, min: 0.1, max: 1, step: 0.1, uncertainty_pct: 0.1, description: "K1" },
+        { id: "k2", label: "K2", unit: "1/d", value: 0.5, min: 0.1, max: 1, step: 0.1, uncertainty_pct: 0.1, description: "K2" },
+      ],
+      auxiliaries: [
+        { id: "a1", label: "A1", unit: "u", equation: "0.5 * s1", description: "A1" },
+        { id: "a2", label: "A2", unit: "u", equation: "0.5 * s2", description: "A2" },
+        { id: "a3", label: "A3", unit: "u", equation: "0.5 * s3", description: "A3" },
+        { id: "a4", label: "A4", unit: "u", equation: "0.5 * s4", description: "A4" },
+        { id: "a5", label: "A5", unit: "u", equation: "0.5 * s5", description: "A5" },
+      ],
+      feedback_loops: [
+        { id: "R_RING", name: "Full 5-Stock Ring", type: "reinforcing" as const, nodes: ["s1", "s2", "s3", "s4", "s5"], explanation: "Full ring." },
+      ],
+      assumptions: ["Ring dynamics."],
+      known_limitations: ["Synthetic."],
+    };
+
+    const first = verifyModel(ringModel);
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.model.feedback_loops[0].nodes.length).toBe(10);
+
+    // Second pass (what frontend runs) MUST also succeed!
+    const second = verifyModel(first.model, { postPatch: true });
+    expect(second.ok).toBe(true);
+
+    // Reject unknown update_equations target
+    const badTarget = applyVerifiedPatches(first.model, [
+      {
+        add_parameters: [],
+        add_auxiliaries: [],
+        update_equations: { nonexistent_var: "s1 + 1" },
+        update_bounds: {},
+        add_feedback_loops: [],
+      },
+    ]);
+    expect(badTarget.ok).toBe(false);
+
+    // Reject zero-change no-op patch repeating identical equation
+    const noOp = applyVerifiedPatches(first.model, [
+      {
+        add_parameters: [],
+        add_auxiliaries: [],
+        update_equations: { s1: first.model.stocks[0].equation },
+        update_bounds: {},
+        add_feedback_loops: [],
+      },
+    ]);
+    expect(noOp.ok).toBe(false);
+  });
 });
 
 describe("Flagship Presets, Monte Carlo, Sensitivity & Patch Composition", () => {

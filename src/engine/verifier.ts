@@ -232,6 +232,10 @@ function verifyAndExtractLoops(
       if (!verifiedNodeSet.includes(e.to)) verifiedNodeSet.push(e.to);
       if (e.polarity === "-") negCount++;
     }
+    if (verifiedNodeSet.length > 20) {
+      droppedGhosts++;
+      continue;
+    }
     const trueType: "reinforcing" | "balancing" =
       negCount % 2 === 1 ? "balancing" : "reinforcing";
 
@@ -352,7 +356,9 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     errors.push(`Too many feedback loops (${model.feedback_loops.length}); max allowed is ${maxLoops}`);
   }
 
-  const steps = Math.round(model.horizon / model.dt);
+  const fullSteps = Math.floor(model.horizon / model.dt);
+  const remainder = model.horizon - fullSteps * model.dt;
+  const steps = fullSteps + (remainder > 1e-9 ? 1 : 0);
   if (steps < 5 || steps > 400) {
     errors.push(
       `horizon/dt yields ${steps} steps; must be between 5 and 400 (increase dt or reduce horizon)`
@@ -632,10 +638,21 @@ export function verifyModel(raw: unknown, options: VerifyOptions = {}): VerifyRe
     feedback_loops: verifiedLoops,
   };
 
+  // Self-consistency invariant: verified output must always satisfy CausalModelSchema on re-check
+  const finalSchemaCheck = CausalModelSchema.safeParse(finalModel);
+  if (!finalSchemaCheck.success) {
+    return {
+      ok: false,
+      errors: finalSchemaCheck.error.issues.map(
+        (iss) => `Post-verification schema mismatch at ${iss.path.join(".") || "model"}: ${iss.message}`
+      ),
+    };
+  }
+
   return {
     ok: true,
-    model: finalModel,
-    compiled: { ...compiled, model: finalModel },
+    model: finalSchemaCheck.data,
+    compiled: { ...compiled, model: finalSchemaCheck.data },
     baseline,
     derivedEdges,
     warnings,

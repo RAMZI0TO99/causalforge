@@ -65,7 +65,7 @@ export const FeedbackLoopSchema = z.object({
   id: z.string().min(1).max(48),
   name: z.string().min(1).max(80),
   type: z.enum(["reinforcing", "balancing"]),
-  nodes: z.array(z.string().min(1).max(32)).min(1).max(8),
+  nodes: z.array(z.string().min(1).max(32)).min(1).max(20),
   explanation: z.string().min(1).max(280),
 });
 
