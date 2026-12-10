@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, BarChart3, Code2, Cpu, KeyRound, Loader2, ShieldAlert, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  BarChart3,
+  Check,
+  Code2,
+  Cpu,
+  FlaskConical,
+  KeyRound,
+  Link2,
+  Loader2,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { applyVerifiedPatches } from "../../engine/patch.ts";
 import type { CausalModel, Critique, PipelineTelemetry } from "../../engine/schema.ts";
 import {
@@ -9,15 +21,17 @@ import {
   summarizeDivergence,
 } from "../../engine/simulator.ts";
 import { verifyModel } from "../../engine/verifier.ts";
+import { LIVE_COMPILED_WORLDS, type LiveCompiledWorld } from "../../shared/liveShowcase.ts";
 import { PRESET_SCENARIOS, type PresetScenario } from "../../shared/presets.ts";
 import { critiqueInBrowser, synthesizeInBrowser } from "./browserAi.ts";
 import { CausalGraph } from "./components/CausalGraph.tsx";
 import { CriticPanel } from "./components/CriticPanel.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { EvalModal } from "./components/EvalModal.tsx";
 import { InspectorPanel } from "./components/InspectorPanel.tsx";
 import { PolicyLevers } from "./components/PolicyLevers.tsx";
 import { SensitivityTornado } from "./components/SensitivityTornado.tsx";
-import { TrajectoryChart } from "./components/TrajectoryChart.tsx";
+import { TrajectoryChart, type PinnedSnapshot } from "./components/TrajectoryChart.tsx";
 
 type RightTab = "critic" | "sensitivity" | "inspector";
 
@@ -33,17 +47,40 @@ function initTelemetry(): PipelineTelemetry {
   };
 }
 
+interface ShareState {
+  id: string;
+  levers: Record<string, number>;
+  patches: string[];
+}
+
+function parseHashState(): ShareState | null {
+  try {
+    const hash = window.location.hash;
+    if (!hash.startsWith("#s=")) return null;
+    const raw = decodeURIComponent(hash.slice(3));
+    const parsed = JSON.parse(atob(raw)) as Partial<ShareState>;
+    if (typeof parsed.id === "string") {
+      return {
+        id: parsed.id,
+        levers: parsed.levers && typeof parsed.levers === "object" ? parsed.levers : {},
+        patches: Array.isArray(parsed.patches) ? parsed.patches.filter((x) => typeof x === "string") : [],
+      };
+    }
+  } catch {
+    // Ignore malformed hash cleanly
+  }
+  return null;
+}
+
 export default function App() {
   const initialPreset = PRESET_SCENARIOS[0];
 
-  const [activePresetId, setActivePresetId] = useState<string | null>(initialPreset.id);
+  const [activeWorldId, setActiveWorldId] = useState<string | null>(initialPreset.id);
   const [promptInput, setPromptInput] = useState<string>(initialPreset.prompt);
   const [baseModel, setBaseModel] = useState<CausalModel>(initialPreset.model);
   const [critiques, setCritiques] = useState<Critique[]>(initialPreset.critiques);
   const [appliedPatchIds, setAppliedPatchIds] = useState<string[]>([]);
-  const [telemetry, setTelemetry] = useState<PipelineTelemetry>(() =>
-    initTelemetry()
-  );
+  const [telemetry, setTelemetry] = useState<PipelineTelemetry>(() => initTelemetry());
 
   const [selectedStockId, setSelectedStockId] = useState<string>(
     initialPreset.model.primary_stock_id
@@ -52,6 +89,12 @@ export default function App() {
   const [debouncedOverrides, setDebouncedOverrides] = useState<Record<string, number>>({});
   const [rightTab, setRightTab] = useState<RightTab>("critic");
   const [sensitivityMode, setSensitivityMode] = useState<"auto" | "final" | "peak">("auto");
+  const [pinnedSnapshot, setPinnedSnapshot] = useState<PinnedSnapshot | null>(null);
+
+  const [scrubIndex, setScrubIndex] = useState<number>(9999);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [evalOpen, setEvalOpen] = useState<boolean>(false);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [isCritiquing, setIsCritiquing] = useState(false);
@@ -62,6 +105,36 @@ export default function App() {
   const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
 
   const debounceRef = useRef<number | null>(null);
+
+  // Restore shared permalink state (#s=...) on mount if valid
+  useEffect(() => {
+    const shared = parseHashState();
+    if (!shared) return;
+    const preset = PRESET_SCENARIOS.find((p) => p.id === shared.id);
+    if (preset) {
+      setActiveWorldId(preset.id);
+      setPromptInput(preset.prompt);
+      setBaseModel(preset.model);
+      setCritiques(preset.critiques);
+      setAppliedPatchIds(shared.patches);
+      setLeverOverrides(shared.levers);
+      setDebouncedOverrides(shared.levers);
+      setSelectedStockId(preset.model.primary_stock_id);
+      return;
+    }
+    const liveW = LIVE_COMPILED_WORLDS.find((w) => w.id === shared.id);
+    if (liveW) {
+      setActiveWorldId(liveW.id);
+      setPromptInput(liveW.prompt);
+      setBaseModel(liveW.model);
+      setCritiques(liveW.critiques);
+      setTelemetry(liveW.capturedTelemetry);
+      setAppliedPatchIds(shared.patches);
+      setLeverOverrides(shared.levers);
+      setDebouncedOverrides(shared.levers);
+      setSelectedStockId(liveW.model.primary_stock_id);
+    }
+  }, []);
 
   // Detect whether the Node API backend is present (vs. static Space / GitHub Pages)
   useEffect(() => {
@@ -90,7 +163,6 @@ export default function App() {
     };
   }, [leverOverrides]);
 
-  // Verify base model & composed active model with Red-Team patches
   const baseVerified = useMemo(() => {
     const res = verifyModel(baseModel, { postPatch: true });
     if (!res.ok) throw new Error(res.errors.join("; "));
@@ -111,7 +183,6 @@ export default function App() {
     return patched.ok ? patched : baseVerified;
   }, [baseModel, baseVerified, activePatches]);
 
-  // Detect any unapplied critique patch that would conflict with currently applied patches
   const conflictingPatchIds = useMemo(() => {
     const conflicts = new Set<string>();
     if (activePatches.length === 0) return conflicts;
@@ -126,13 +197,31 @@ export default function App() {
   const activeModel = activeVerified.model;
   const activeBaseline = activeVerified.baseline;
 
-  // Synchronous <1ms deterministic intervention for smooth 60fps lever dragging
   const intervention = useMemo(
     () => runDeterministic(activeVerified.compiled, leverOverrides),
     [activeVerified.compiled, leverOverrides]
   );
 
-  // Debounced Monte Carlo P10-P90 uncertainty bands + Sensitivity Tornado
+  const maxStepIdx = Math.max(0, intervention.times.length - 1);
+  const clampedScrub = Math.max(0, Math.min(maxStepIdx, scrubIndex));
+
+  // Synced timeline playback loop (respects reduced motion via step size)
+  useEffect(() => {
+    if (!isPlaying) return;
+    const stepJump = Math.max(1, Math.round(maxStepIdx / 60));
+    const timer = window.setInterval(() => {
+      setScrubIndex((prev) => {
+        const cur = prev >= maxStepIdx ? 0 : prev + stepJump;
+        if (cur >= maxStepIdx) {
+          setIsPlaying(false);
+          return maxStepIdx;
+        }
+        return cur;
+      });
+    }, 65);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, maxStepIdx]);
+
   const monteCarlo = useMemo(
     () => runMonteCarlo(activeVerified.compiled, debouncedOverrides, 48, 42),
     [activeVerified.compiled, debouncedOverrides]
@@ -161,19 +250,54 @@ export default function App() {
 
   const hasLeversChanged = divergence.changedLevers.length > 0;
 
-  const loadPreset = (preset: PresetScenario) => {
-    setActivePresetId(preset.id);
-    setPromptInput(preset.prompt);
-    setBaseModel(preset.model);
-    setCritiques(preset.critiques);
+  const resetInteractionState = (primaryStockId: string) => {
     setAppliedPatchIds([]);
     setLeverOverrides({});
     setDebouncedOverrides({});
-    setSelectedStockId(preset.model.primary_stock_id);
-    setTelemetry(initTelemetry());
+    setPinnedSnapshot(null);
+    setSelectedStockId(primaryStockId);
+    setScrubIndex(9999);
+    setIsPlaying(false);
     setBannerError(null);
     setCriticError(null);
     setIsCritiquing(false);
+  };
+
+  const loadPreset = (preset: PresetScenario) => {
+    setActiveWorldId(preset.id);
+    setPromptInput(preset.prompt);
+    setBaseModel(preset.model);
+    setCritiques(preset.critiques);
+    setTelemetry(initTelemetry());
+    resetInteractionState(preset.model.primary_stock_id);
+  };
+
+  const loadLiveWorld = (world: LiveCompiledWorld) => {
+    setActiveWorldId(world.id);
+    setPromptInput(world.prompt);
+    setBaseModel(world.model);
+    setCritiques(world.critiques);
+    setTelemetry(world.capturedTelemetry);
+    resetInteractionState(world.model.primary_stock_id);
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!activeWorldId) return;
+    const payload: ShareState = {
+      id: activeWorldId,
+      levers: leverOverrides,
+      patches: appliedPatchIds,
+    };
+    const encoded = encodeURIComponent(btoa(JSON.stringify(payload)));
+    const url = `${window.location.origin}${window.location.pathname}#s=${encoded}`;
+    window.history.replaceState(null, "", `#s=${encoded}`);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // Hash is still updated in address bar cleanly
+    }
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const fetchCritique = async (modelToAudit: CausalModel) => {
@@ -182,7 +306,9 @@ export default function App() {
     try {
       if (backendAvailable === false) {
         if (!byokGroqKey.trim()) {
-          setCriticError("Connect a free Groq API key (in-memory only) to run live Qwen 3.8 Red-Team audits on static hosting.");
+          setCriticError(
+            "Connect a free Groq API key (in-memory only) to run live Qwen 3.8 Red-Team audits on static hosting."
+          );
           return;
         }
         const direct = await critiqueInBrowser(modelToAudit, byokGroqKey.trim());
@@ -239,7 +365,7 @@ export default function App() {
     if (backendAvailable === false && !byokGroqKey.trim()) {
       setShowKeyInput(true);
       setBannerError(
-        "Static Space mode: enter a free Groq API key (kept in memory only) to compile custom prose live, or explore the 4 verified worlds & live ODE editor below."
+        "Static Space mode: enter a free Groq API key (kept in memory only) to compile custom prose live, or load any of the 6 verified & live-AI worlds below."
       );
       return;
     }
@@ -251,13 +377,10 @@ export default function App() {
     try {
       if (backendAvailable === false) {
         const direct = await synthesizeInBrowser(trimmed, byokGroqKey.trim());
-        setActivePresetId(null);
+        setActiveWorldId(null);
         setBaseModel(direct.model);
         setCritiques([]);
-        setAppliedPatchIds([]);
-        setLeverOverrides({});
-        setDebouncedOverrides({});
-        setSelectedStockId(direct.model.primary_stock_id);
+        resetInteractionState(direct.model.primary_stock_id);
         setTelemetry(direct.telemetry);
         setRightTab("critic");
         void fetchCritique(direct.model);
@@ -283,14 +406,10 @@ export default function App() {
         return;
       }
 
-      // Immediately render verified world (~2-5s), then stream Red-Team audit asynchronously
-      setActivePresetId(null);
+      setActiveWorldId(null);
       setBaseModel(data.model);
       setCritiques([]);
-      setAppliedPatchIds([]);
-      setLeverOverrides({});
-      setDebouncedOverrides({});
-      setSelectedStockId(data.model.primary_stock_id);
+      resetInteractionState(data.model.primary_stock_id);
       if (data.telemetry) setTelemetry(data.telemetry);
       setRightTab("critic");
 
@@ -299,7 +418,7 @@ export default function App() {
       setBannerError(
         err instanceof Error
           ? err.message
-          : "Unable to reach the synthesis API. All built-in presets remain 100% interactive offline."
+          : "Unable to reach the synthesis API. All built-in worlds remain 100% interactive offline."
       );
     } finally {
       setIsSynthesizing(false);
@@ -312,6 +431,18 @@ export default function App() {
         ? prev.filter((id) => id !== critiqueId)
         : [...prev, critiqueId]
     );
+  };
+
+  const handleTogglePinSnapshot = () => {
+    if (pinnedSnapshot) {
+      setPinnedSnapshot(null);
+      return;
+    }
+    const label =
+      divergence.changedLevers.length > 0
+        ? `Pinned (${divergence.changedLevers[0].label}=${divergence.changedLevers[0].to})`
+        : "Pinned Baseline";
+    setPinnedSnapshot({ label, result: intervention });
   };
 
   const appliedPatchSet = useMemo(() => new Set(appliedPatchIds), [appliedPatchIds]);
@@ -331,26 +462,53 @@ export default function App() {
             </p>
           </div>
 
-          <div className="telemetry-strip" aria-label="Active AI pipeline status">
+          <div className="telemetry-strip" aria-label="Active AI pipeline status and tools">
             <span
               className={`telemetry-pill ${telemetry.source === "live" ? "telemetry-pill--live" : ""}`}
             >
               <Cpu size={13} aria-hidden="true" />
               {telemetry.source === "live"
-                ? `Live (${telemetry.architectModel}, ${telemetry.latencyMs}ms)`
+                ? `Live AI (${telemetry.architectModel}, ${telemetry.latencyMs}ms)`
                 : telemetry.source === "cache"
                   ? "Cached live model"
                   : "Verified preset"}
             </span>
             {telemetry.repairAttempts > 0 && (
-              <span className="telemetry-pill">
-                AST self-repair: {telemetry.repairAttempts}
-              </span>
+              <span className="telemetry-pill">AST self-repair: {telemetry.repairAttempts}</span>
             )}
             {appliedPatchIds.length > 0 && (
               <span className="telemetry-pill telemetry-pill--patch">
                 {appliedPatchIds.length} Red-Team patch active
               </span>
+            )}
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 26, padding: "2px 9px", fontSize: "0.76rem" }}
+              onClick={() => setEvalOpen(true)}
+            >
+              <FlaskConical size={12} aria-hidden="true" />
+              AI Eval (8/10)
+            </button>
+            {activeWorldId && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 26, padding: "2px 9px", fontSize: "0.76rem" }}
+                onClick={() => void handleCopyShareLink()}
+              >
+                {copiedLink ? (
+                  <>
+                    <Check size={12} aria-hidden="true" />
+                    Link copied
+                  </>
+                ) : (
+                  <>
+                    <Link2 size={12} aria-hidden="true" />
+                    Share state
+                  </>
+                )}
+              </button>
             )}
             {backendAvailable === false && (
               <button
@@ -428,17 +586,33 @@ export default function App() {
           </button>
         </form>
 
-        <div className="preset-row" role="group" aria-label="Sample scenarios">
+        <div className="preset-row" role="group" aria-label="Sample scenarios and live AI compiled worlds">
           <span className="preset-label">Sample worlds:</span>
           {PRESET_SCENARIOS.map((preset) => (
             <button
               key={preset.id}
               type="button"
-              className={`preset-chip ${activePresetId === preset.id ? "preset-chip--active" : ""}`}
-              aria-pressed={activePresetId === preset.id}
+              className={`preset-chip ${activeWorldId === preset.id ? "preset-chip--active" : ""}`}
+              aria-pressed={activeWorldId === preset.id}
               onClick={() => loadPreset(preset)}
             >
               {preset.chipLabel}
+            </button>
+          ))}
+          {LIVE_COMPILED_WORLDS.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              className={`preset-chip ${activeWorldId === w.id ? "preset-chip--active" : ""}`}
+              style={
+                activeWorldId === w.id
+                  ? undefined
+                  : { borderColor: "rgba(13, 114, 99, 0.4)", color: "var(--accent-viridian)" }
+              }
+              aria-pressed={activeWorldId === w.id}
+              onClick={() => loadLiveWorld(w)}
+            >
+              {w.chipLabel}
             </button>
           ))}
         </div>
@@ -481,10 +655,24 @@ export default function App() {
                 baseline={activeBaseline}
                 intervention={intervention}
                 unpatchedBaseline={appliedPatchIds.length > 0 ? baseVerified.baseline : null}
+                pinnedSnapshot={pinnedSnapshot}
+                onTogglePinSnapshot={handleTogglePinSnapshot}
                 monteCarlo={monteCarlo}
                 divergence={divergence}
                 hasLeversChanged={hasLeversChanged}
                 activePatchCount={appliedPatchIds.length}
+                scrubIndex={clampedScrub}
+                onScrubIndex={(idx) => {
+                  setIsPlaying(false);
+                  setScrubIndex(idx);
+                }}
+                isPlaying={isPlaying}
+                onTogglePlay={() => {
+                  if (!isPlaying && clampedScrub >= maxStepIdx) {
+                    setScrubIndex(0);
+                  }
+                  setIsPlaying((p) => !p);
+                }}
               />
             </ErrorBoundary>
 
@@ -495,6 +683,7 @@ export default function App() {
                 intervention={intervention}
                 selectedStockId={selectedStockId}
                 onSelectStock={setSelectedStockId}
+                scrubIndex={clampedScrub}
               />
             </ErrorBoundary>
           </div>
@@ -600,6 +789,12 @@ export default function App() {
           </div>
         </div>
       </main>
+
+      <EvalModal
+        open={evalOpen}
+        onClose={() => setEvalOpen(false)}
+        onLoadLiveWorld={loadLiveWorld}
+      />
     </div>
   );
 }

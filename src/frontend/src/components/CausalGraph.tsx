@@ -9,6 +9,7 @@ interface Props {
   intervention: DeterministicResult;
   selectedStockId: string;
   onSelectStock: (id: string) => void;
+  scrubIndex: number;
 }
 
 interface PositionedNode {
@@ -19,7 +20,9 @@ interface PositionedNode {
   x: number;
   y: number;
   equation: string;
-  finalValue?: number;
+  currentValue?: number;
+  fillRatio?: number;
+  rateIntensity: number; // 0..1 normalized instantaneous movement at scrubIndex
 }
 
 export function CausalGraph({
@@ -28,6 +31,7 @@ export function CausalGraph({
   intervention,
   selectedStockId,
   onSelectStock,
+  scrubIndex,
 }: Props) {
   const [activeLoopId, setActiveLoopId] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
@@ -37,10 +41,13 @@ export function CausalGraph({
   const cx = W / 2;
   const cy = H / 2;
 
+  const maxIdx = Math.max(0, intervention.times.length - 1);
+  const safeIdx = Math.max(0, Math.min(maxIdx, scrubIndex));
+  const currentT = intervention.times[safeIdx] ?? 0;
+
   const activeLoop = model.feedback_loops.find((l) => l.id === activeLoopId) ?? null;
   const loopNodeSet = useMemo(() => new Set(activeLoop?.nodes ?? []), [activeLoop]);
 
-  // Deterministic concentric elliptical layout: stocks on outer ring, auxiliaries on compact inner ring (zero overlap!)
   const nodes = useMemo<PositionedNode[]>(() => {
     const out: PositionedNode[] = [];
     const stocks = model.stocks;
@@ -50,6 +57,14 @@ export function CausalGraph({
     const ryOuter = aux.length > 0 ? 124 : 95;
     stocks.forEach((s, i) => {
       const angle = -Math.PI / 2 + (2 * Math.PI * i) / stocks.length;
+      const arr = intervention.series[s.id] ?? [];
+      const cur = arr[safeIdx] ?? s.initial;
+      const prev = arr[Math.max(0, safeIdx - 1)] ?? cur;
+      const next = arr[Math.min(maxIdx, safeIdx + 1)] ?? cur;
+      const span = Math.max(1e-6, (intervention.metrics[s.id]?.peak ?? s.max) - (intervention.metrics[s.id]?.trough ?? s.min));
+      const instantSlope = Math.abs(next - prev) / (span * 0.08 + 1e-6);
+      const fillRatio = Math.max(0, Math.min(1, (cur - s.min) / Math.max(1e-6, s.max - s.min)));
+
       out.push({
         id: s.id,
         label: s.label,
@@ -58,7 +73,9 @@ export function CausalGraph({
         x: cx + rxOuter * Math.cos(angle),
         y: cy + ryOuter * Math.sin(angle),
         equation: `d(${s.id})/dt = ${s.equation}`,
-        finalValue: intervention.metrics[s.id]?.final,
+        currentValue: cur,
+        fillRatio,
+        rateIntensity: Math.max(0, Math.min(1, instantSlope)),
       });
     });
 
@@ -67,6 +84,7 @@ export function CausalGraph({
     aux.forEach((a, i) => {
       const angle = -Math.PI / 4 + (2 * Math.PI * i) / aux.length;
       const arr = intervention.auxSeries[a.id];
+      const cur = arr ? arr[safeIdx] : undefined;
       out.push({
         id: a.id,
         label: a.label,
@@ -75,16 +93,16 @@ export function CausalGraph({
         x: cx + rxInner * Math.cos(angle),
         y: cy + ryInner * Math.sin(angle),
         equation: `${a.id} = ${a.equation}`,
-        finalValue: arr ? arr[arr.length - 1] : undefined,
+        currentValue: cur,
+        rateIntensity: 0.45,
       });
     });
 
     return out;
-  }, [model, intervention]);
+  }, [model, intervention, safeIdx, maxIdx]);
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  // Keep edges between displayed stocks/auxiliaries (parameters live in the interactive lever panel)
   const visibleEdges = useMemo(
     () =>
       derivedEdges.filter(
@@ -123,7 +141,7 @@ export function CausalGraph({
           AST-derived causal loop graph
         </h2>
         <span className="telemetry-pill">
-          {visibleEdges.length} verified dependencies, polarity via ∂f/∂x
+          t = {currentT.toFixed(1)} {model.time_unit}, {visibleEdges.length} AST links (∂f/∂x)
         </span>
       </div>
 
@@ -167,7 +185,7 @@ export function CausalGraph({
         className="graph-svg"
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`Causal loop diagram with ${model.stocks.length} stocks and ${visibleEdges.length} mathematically derived causal links`}
+        aria-label={`Causal loop diagram at t=${currentT.toFixed(1)} with ${model.stocks.length} stocks and ${visibleEdges.length} AST-derived links`}
       >
         <defs>
           <marker
@@ -194,7 +212,6 @@ export function CausalGraph({
           </marker>
         </defs>
 
-        {/* Directed quadratic Bezier causal edges */}
         {visibleEdges.map((edge) => {
           const src = nodeMap.get(edge.source)!;
           const dst = nodeMap.get(edge.target)!;
@@ -204,8 +221,8 @@ export function CausalGraph({
           const ux = dx / dist;
           const uy = dy / dist;
 
-          const padStart = src.kind === "stock" ? 54 : 36;
-          const padEnd = dst.kind === "stock" ? 58 : 40;
+          const padStart = src.kind === "stock" ? 56 : 36;
+          const padEnd = dst.kind === "stock" ? 60 : 40;
           const sx = src.x + ux * Math.min(padStart, dist * 0.35);
           const sy = src.y + uy * Math.min(padStart, dist * 0.35);
           const ex = dst.x - ux * Math.min(padEnd, dist * 0.35);
@@ -216,13 +233,14 @@ export function CausalGraph({
           const mx = (sx + ex) / 2 - uy * curveOffset;
           const my = (sy + ey) / 2 + ux * curveOffset;
 
-          // Label midpoint on quadratic Bezier at t=0.5
           const lx = 0.25 * sx + 0.5 * mx + 0.25 * ex;
           const ly = 0.25 * sy + 0.5 * my + 0.25 * ey;
 
           const highlighted = isEdgeHighlighted(edge);
           const color = edge.polarity === "+" ? "#C23523" : "#0D7263";
           const marker = edge.polarity === "+" ? "url(#arrow-pos)" : "url(#arrow-neg)";
+          // Scale edge width gently by instantaneous activity at scrubbed time t
+          const dynamicWidth = highlighted ? 1.5 + dst.rateIntensity * 1.5 : 1.1;
 
           return (
             <g key={`${edge.source}->${edge.target}`} opacity={highlighted ? 0.92 : 0.16}>
@@ -230,7 +248,7 @@ export function CausalGraph({
                 d={`M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`}
                 fill="none"
                 stroke={color}
-                strokeWidth={highlighted ? 1.9 : 1.2}
+                strokeWidth={dynamicWidth}
                 markerEnd={marker}
               />
               <circle cx={lx} cy={ly} r={8.5} fill="#FFFFFF" stroke={color} strokeWidth={1.2} />
@@ -249,13 +267,12 @@ export function CausalGraph({
           );
         })}
 
-        {/* Stock & Auxiliary Nodes */}
         {nodes.map((node) => {
           const isStock = node.kind === "stock";
           const isSelected = node.id === (focusedNodeId ?? selectedStockId);
           const dimmed = activeLoop !== null && !loopNodeSet.has(node.id);
-          const w = isStock ? 132 : 104;
-          const h = isStock ? 46 : 30;
+          const w = isStock ? 136 : 106;
+          const h = isStock ? 52 : 30;
           const shortLabel =
             node.label.length > (isStock ? 18 : 14)
               ? `${node.label.slice(0, isStock ? 16 : 12)}…`
@@ -292,9 +309,30 @@ export function CausalGraph({
                 stroke={isSelected ? "#2355D6" : isStock ? "#0F1B2D" : "#8DA2BF"}
                 strokeWidth={isSelected ? 2.4 : isStock ? 1.5 : 1.1}
               />
+              {/* Live stock level meter bar at scrubbed time t */}
+              {isStock && node.fillRatio !== undefined && (
+                <>
+                  <rect
+                    x={-w / 2 + 8}
+                    y={h / 2 - 8}
+                    width={w - 16}
+                    height={4}
+                    rx={2}
+                    fill="#E2EAF4"
+                  />
+                  <rect
+                    x={-w / 2 + 8}
+                    y={h / 2 - 8}
+                    width={Math.max(2, (w - 16) * node.fillRatio)}
+                    height={4}
+                    rx={2}
+                    fill={node.fillRatio > 0.92 || node.fillRatio < 0.06 ? "#C23523" : "#2355D6"}
+                  />
+                </>
+              )}
               <text
                 x={0}
-                y={isStock ? -4 : 4}
+                y={isStock ? -7 : 4}
                 textAnchor="middle"
                 fontSize={isStock ? "11.5" : "10"}
                 fontWeight={isStock ? "600" : "500"}
@@ -302,16 +340,16 @@ export function CausalGraph({
               >
                 {shortLabel}
               </text>
-              {isStock && node.finalValue !== undefined && (
+              {isStock && node.currentValue !== undefined && (
                 <text
                   x={0}
-                  y={13}
+                  y={10}
                   textAnchor="middle"
                   fontSize="10.5"
                   fontFamily="IBM Plex Mono, monospace"
                   fill="#2355D6"
                 >
-                  {node.finalValue.toFixed(1)} {node.unit}
+                  {node.currentValue.toFixed(1)} {node.unit}
                 </text>
               )}
             </g>
@@ -324,7 +362,11 @@ export function CausalGraph({
           <div>
             <strong>{inspectedNode.label}</strong>{" "}
             <span className="mono-num" style={{ color: "var(--ink-muted)" }}>
-              ({inspectedNode.kind}, {inspectedNode.unit})
+              ({inspectedNode.kind}, {inspectedNode.unit}
+              {inspectedNode.currentValue !== undefined
+                ? `, value at t=${currentT.toFixed(1)}: ${inspectedNode.currentValue.toFixed(2)}`
+                : ""}
+              )
             </span>
           </div>
           <code className="eq-code">{inspectedNode.equation}</code>

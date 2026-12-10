@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Download, Pencil, X } from "lucide-react";
+import { Check, Download, Pencil, ShieldCheck, X } from "lucide-react";
 import type { CausalModel, PipelineTelemetry } from "../../../engine/schema.ts";
 import { verifyModel } from "../../../engine/verifier.ts";
 
@@ -47,6 +47,21 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
     onUpdateStockEquation?.(stockId, draftEq.trim());
   };
 
+  const triggerSecurityDemo = () => {
+    const primary = model.stocks.find((s) => s.id === model.primary_stock_id) ?? model.stocks[0];
+    const malicious = `eval(1) + ${primary.id}`;
+    setEditingId(primary.id);
+    setDraftEq(malicious);
+    const candidate: CausalModel = {
+      ...model,
+      stocks: model.stocks.map((s) => (s.id === primary.id ? { ...s, equation: malicious } : s)),
+    };
+    const check = verifyModel(candidate, { postPatch: true });
+    if (!check.ok) {
+      setCompileErr(check.errors.join("; "));
+    }
+  };
+
   return (
     <div>
       <div className="inspector-section">
@@ -54,10 +69,26 @@ export function InspectorPanel({ model, telemetry, onUpdateStockEquation }: Prop
           <h3 className="inspector-heading" style={{ margin: 0 }}>
             Verified ODE equations (AST compiled, zero eval)
           </h3>
-          <button type="button" className="btn-secondary" onClick={handleExport}>
-            <Download size={13} aria-hidden="true" />
-            Export JSON
-          </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 28, padding: "2px 9px", fontSize: "0.76rem" }}
+              onClick={triggerSecurityDemo}
+            >
+              <ShieldCheck size={13} aria-hidden="true" />
+              Test eval() block
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 28, padding: "2px 9px", fontSize: "0.76rem" }}
+              onClick={handleExport}
+            >
+              <Download size={13} aria-hidden="true" />
+              Export JSON
+            </button>
+          </div>
         </div>
 
         {model.stocks.map((s) => {

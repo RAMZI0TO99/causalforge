@@ -13,6 +13,7 @@ import {
   summarizeDivergence,
 } from "../src/engine/simulator.ts";
 import { verifyModel } from "../src/engine/verifier.ts";
+import { LIVE_COMPILED_WORLDS } from "../src/shared/liveShowcase.ts";
 import { PRESET_SCENARIOS } from "../src/shared/presets.ts";
 
 describe("Safe Math AST Parser & RPN Evaluator", () => {
@@ -261,6 +262,20 @@ describe("Flagship Presets, Monte Carlo, Sensitivity & Patch Composition", () =>
 
       const patchedAll = applyVerifiedPatches(preset.model, patches);
       expect(patchedAll.ok).toBe(true);
+    });
+  }
+
+  for (const liveW of LIVE_COMPILED_WORLDS) {
+    it(`verifies live AI-compiled showcase world '${liveW.id}' and its Red-Team patches`, () => {
+      const verified = verifyModel(liveW.model, { postPatch: false });
+      expect(verified.ok).toBe(true);
+      const patches = liveW.critiques
+        .map((c) => c.patch)
+        .filter((p): p is NonNullable<typeof p> => Boolean(p));
+      for (const patch of patches) {
+        const res = applyVerifiedPatches(liveW.model, [patch]);
+        expect(res.ok).toBe(true);
+      }
     });
   }
 });

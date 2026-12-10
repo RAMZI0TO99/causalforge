@@ -71,3 +71,9 @@ Before coding, two independent read-only architecture critics audited `docs/ARCH
 - Built Hono API (`src/server/`) and editorial-scientific React workbench (`src/frontend/`).
 - Verified live rendered UI in headless Chrome CDP across desktop (`1440×980`) and mobile (`390×844`): fixed initial mobile overflow (`0px` overflow confirmed), Sensitivity header spacing, and inner auxiliary graph ring radius; captured 5 clean screenshots (`0` console errors, `0` uncaught exceptions).
 - Ran stratified 10-case live AI evaluation iterations (`evals/run_eval.ts`), refined compiler caps & continuous-rate prompt rules based on real failure diagnostics, and documented honest failure modes in `docs/EVALUATION.md`.
+
+### 2026-12-10 — Championship Upgrade Pass & Live Deployment
+- Published public GitHub repository (`RAMZI0TO99/causalforge`) and free public Hugging Face Static Space (`https://rzo0to99-causalforge.static.hf.space/`); verified live deployment in headless Chrome (`0` console errors, `0` uncaught exceptions).
+- Added dual-mode browser AI support (optional in-memory BYOK Groq key directly via CORS on static hosting) plus live zero-`eval()` ODE equation editing and 1-click `Test eval() block` security demonstration.
+- Added synced **Play/Pause timeline scrubber** driving live stock level meters and flow-weighted causal graph edges, **3-way Pinned Snapshot comparison**, `#s=` shareable URL hash state, **2 unedited live-compiled `gpt-oss-120b` + `qwen/qwen3.8-27b` benchmark worlds** (`src/shared/liveShowcase.ts`), and an in-app **AI Eval (8/10) & Honest Failure Explorer** modal.
+- Expanded Vitest suite to **17/17 passing tests**; synthesized an **89-second neural-narrated `720p` walkthrough video** (`edge-tts` `en-US-AndrewNeural` + H.264) and updated animated walkthrough GIF (`444 KB`).

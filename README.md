@@ -4,7 +4,7 @@
 >
 > **Live Interactive Demo (zero login wall):** https://rzo0to99-causalforge.static.hf.space/  
 > **Hugging Face Space:** https://huggingface.co/spaces/rzo0to99/causalforge  
-> **Walkthrough Video (720p MP4):** [`assets/demo/causalforge-walkthrough.mp4`](assets/demo/causalforge-walkthrough.mp4)
+> **Walkthrough Video (89s Narrated 720p MP4):** [`assets/demo/causalforge-walkthrough.mp4`](assets/demo/causalforge-walkthrough.mp4)
 
 ![CausalForge interactive walkthrough](assets/demo/causalforge-walkthrough.gif)
 
@@ -19,7 +19,7 @@ Instead of responding to messy policy or business questions with hand-wavy prose
 | **1. Neuro-Symbolic Architect** | Groq `openai/gpt-oss-120b` (failover: `qwen/qwen3.8-27b` → `openai/gpt-oss-20b`) | Translates unconstrained natural language into a typed System Dynamics DSL (`stocks`, `parameters`, acyclic `auxiliaries`, `feedback_loops`), or explicitly refuses prompt injections, logical contradictions, and non-ODE spatial puzzles |
 | **2. Deterministic Compiler & Self-Repair** | Pure TypeScript AST Parser + Flat RPN Bytecode Compiler (`src/engine/`) | **Zero `eval()`.** Validates identifier safety, detects auxiliary cycles, enforces an **Active-Lever Check** (zero dead sliders), runs a baseline RK4 stability check, and feeds exact compiler diagnostics back for self-repair if any equation fails |
 | **3. Cross-Model Adversarial Red-Team Critic** | Groq `qwen/qwen3.8-27b` (separate model family from Architect) | Audits the compiled model **plus** real RK4 numerical diagnostics (peaks, bound saturations, sensitivity rankings) to expose hidden feedback loops and boundary failures—returning executable `ModelPatch` mutations pre-verified by the compiler before reaching the UI |
-| **4. 60fps Browser Counterfactual Workbench** | React 19 + TypeScript + Custom SVG (`src/frontend/`) | Dragging any policy lever runs compiled-RPN RK4 synchronously (`<1ms`), updating Baseline vs. Intervention curves, seeded Mulberry32 Monte Carlo P10–P90 bands (`N=48`), Sensitivity Tornado rankings, and AST-derived causal loop polarity (`∂f/∂x`) |
+| **4. 60fps Browser Counterfactual Workbench** | React 19 + TypeScript + Custom SVG (`src/frontend/`) | Synced **Play/Pause timeline scrubber** updating live stock meter bars & flow-weighted AST causal edges, **3-way Pinned Snapshot comparison** (Baseline vs. Pinned A vs. Live B), shareable `#s=` URL permalinks, 1-click `eval()` AST security tester, 2 unedited live AI-compiled worlds, and an in-app **AI Eval (8/10) & Failure Explorer** modal |
 
 ---
 
@@ -40,7 +40,7 @@ npm install
 # Optional for live custom synthesis (bundled presets work offline without a key):
 # Copy .env.example to .env and set GROQ_API_KEY=...
 
-npm test          # 15 unit, security, RK4 analytical truth & preset verification tests
+npm test          # 17 unit, security, RK4 analytical truth & live-world verification tests
 npm run build     # TypeScript strict check + Vite production bundle (dist/)
 npm start         # Serves API + built SPA on http://127.0.0.1:7860
 ```
@@ -73,5 +73,5 @@ All application code in `src/`, `tests/`, `evals/`, and `docs/` was written fres
 
 - **AI Models:** `openai/gpt-oss-120b` & `openai/gpt-oss-20b` (Apache-2.0, served via Groq), `qwen/qwen3.8-27b` (Apache-2.0, served via Groq)
 - **Open-Source Libraries:** React 19 (MIT), Vite 6 (MIT), TypeScript 5 (Apache-2.0), Hono & `@hono/node-server` (MIT), Zod (MIT), Lucide React (ISC), Vitest (MIT)
-- **Typography:** Space Grotesk & IBM Plex Mono (SIL Open Font License 1.1)
+- **Typography & Demo Media:** Space Grotesk & IBM Plex Mono (SIL Open Font License 1.1); walkthrough video narration synthesized with Microsoft Edge Neural TTS (`edge-tts`)
 - **AI Coding Assistance:** Built by Ramzi Alashmali with Antigravity AI coding assistant used for architecture review, implementation assistance, automated browser verification, and documentation; all design decisions, evaluations, and final verification owned by the author.
