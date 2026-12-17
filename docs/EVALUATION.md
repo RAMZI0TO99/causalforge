@@ -84,3 +84,8 @@ Each benchmark run surfaced concrete deterministic compiler/parser/prompt defect
 
 ### Architectural Scope Boundary (Intentional Limitation)
 - CausalForge models **continuous aggregate stocks and flows** (coupled ODEs). It intentionally refuses discrete spatial agent-based puzzles (e.g., 2D grid/chess pathfinding, verified by `A-02`) and mathematically contradictory constraints (`A-03`) rather than fabricating misleading differential equations.
+## December 17 live API check
+
+An alternate DNS resolver reached the public Worker after this workstation's default resolver failed. From the demo origin, `GET /api/health` returned HTTP 200 with the model provider configured. Browser preflight returned HTTP 204 and allowed the demo origin. A single zero-key request using the bundled Electric shuttles prompt returned HTTP 200 and generated the four-stock *Coastal Town Shuttle and Congestion Dynamics* model.
+
+The manual GitHub Actions check verifies health and CORS without using model quota. **Retry live API** rechecks the connection from the demo when a network starts resolving the Worker again.

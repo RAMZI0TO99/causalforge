@@ -67,6 +67,12 @@
 
 ## 6. Chronological Engineering Log
 
+### 2026-12-17
+
+- Added GitHub Actions checks for a clean install, unit tests, and the production build on Node.js 22. The manual workflow also checks Worker health and browser CORS preflight without sending a model prompt.
+- Checked the existing Worker through an alternate resolver after this workstation's default DNS failed. The health request and CORS preflight succeeded, and the public Electric shuttles example returned a four-stock model.
+- Added **Retry live API** so a failed startup probe can recover in the current browser session. The simulator keeps the current draft and bundled worlds available while the connection is unavailable.
+
 ### 2026-12-09
 - Pulled official competition rules, deadline (`2026-12-11T04:45:00Z`), judging weights, and submission checklist via Devpost MCP; verified Devpost registration (`ai-openbuild`).
 - Drafted `docs/ARCHITECTURE_SPEC.md`, executed dual independent architecture reviews (`egm-zoom-out` + `egm-design`), and verified live Groq/HF endpoints before coding.

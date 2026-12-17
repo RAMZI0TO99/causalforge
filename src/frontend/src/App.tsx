@@ -44,6 +44,8 @@ type RightTab = "critic" | "sensitivity" | "inspector";
 const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || "")
   .trim()
   .replace(/\/$/, "");
+const LIVE_CONNECTION_MESSAGE =
+  "The live API could not be reached. Retry the connection, connect a Groq key, or explore the bundled worlds.";
 
 function apiUrl(route: string): string {
   return API_BASE ? `${API_BASE}${route}` : route;
@@ -210,6 +212,7 @@ export default function App() {
   const [backendAvailable, setBackendAvailable] = useState<boolean | null>(() =>
     isStaticOnlyHost() ? false : null
   );
+  const [backendRetryCount, setBackendRetryCount] = useState(0);
   const [byokGroqKey, setByokGroqKey] = useState<string>("");
   const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
   const [showByokFallbackBtn, setShowByokFallbackBtn] = useState<boolean>(false);
@@ -259,6 +262,7 @@ export default function App() {
     let active = true;
     fetch(apiUrl("/api/health"), { signal: AbortSignal.timeout(4000) })
       .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
       .then((d: { status?: string; groqConfigured?: boolean } | null) => {
         if (!active) return;
         const ok = Boolean(d && d.status === "ok" && d.groqConfigured !== false);
@@ -266,14 +270,11 @@ export default function App() {
         setTelemetry((prev) =>
           prev.source === "preset" ? initTelemetry(ok) : prev
         );
-      })
-      .catch(() => {
-        if (active) setBackendAvailable(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [backendRetryCount]);
 
   // Debounce heavy Monte Carlo + Tornado (90ms) while deterministic drag runs synchronously (<1ms)
   useEffect(() => {
@@ -603,7 +604,9 @@ export default function App() {
       setShowKeyInput(true);
       setBannerKind("error");
       setBannerError(
-        "Static offline mode: enter a free Groq API key (browser memory only) to compile custom prose live, or explore the 6 curated & recorded AI worlds below."
+        isStaticOnlyHost()
+          ? "This demo has no live API configured. Connect a Groq key or explore the bundled worlds."
+          : LIVE_CONNECTION_MESSAGE
       );
       return;
     }
@@ -806,6 +809,20 @@ export default function App() {
                     Share state
                   </>
                 )}
+              </button>
+            )}
+            {backendAvailable === false && !isStaticOnlyHost() && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 26, padding: "2px 9px", fontSize: "0.76rem" }}
+                onClick={() => {
+                  setBackendAvailable(null);
+                  setBannerError((message) => message === LIVE_CONNECTION_MESSAGE ? null : message);
+                  setBackendRetryCount((count) => count + 1);
+                }}
+              >
+                Retry live API
               </button>
             )}
             {(backendAvailable === false || showByokFallbackBtn) && (

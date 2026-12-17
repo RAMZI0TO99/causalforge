@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,3 +25,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  live-api:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      API_BASE: https://causalforge-api.ramzi-alashmali-0.workers.dev
+      DEMO_ORIGIN: https://rzo0to99-causalforge.static.hf.space
+    steps:
+      - name: Check health and browser preflight
+        run: |
+          curl --fail --silent --show-error --max-time 15 "$API_BASE/api/health" |
+            jq --exit-status '.status == "ok" and .groqConfigured == true'
+          curl --fail --silent --show-error --max-time 15 --request OPTIONS \
+            --header "Origin: $DEMO_ORIGIN" \
+            --header "Access-Control-Request-Method: POST" \
+            --header "Access-Control-Request-Headers: content-type" \
+            --dump-header "$RUNNER_TEMP/causalforge-headers" \
+            --output /dev/null "$API_BASE/api/synthesize"
+          tr -d '\r' < "$RUNNER_TEMP/causalforge-headers" |
+            grep --ignore-case --fixed-strings --line-regexp "access-control-allow-origin: $DEMO_ORIGIN"
