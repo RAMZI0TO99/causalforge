@@ -3,7 +3,6 @@
 > **AI OpenBuild (Devpost)** — Turn plain-English real-world scenarios into live, mathematically verified what-if simulations in seconds.
 >
 > **Live Zero-Key Interactive Demo:** https://rzo0to99-causalforge.static.hf.space/  
-> **Live Edge API (Cloudflare Worker):** https://causalforge-api.ramzi-alashmali-0.workers.dev/api/health  
 > **Hugging Face Space:** https://huggingface.co/spaces/rzo0to99/causalforge  
 > **Walkthrough Video (2m Narrated Demo):** https://www.youtube.com/watch?v=Yfs_stjMHrA ([local 720p MP4](assets/demo/causalforge-walkthrough.mp4))
 
@@ -32,7 +31,7 @@ Instead of answering messy policy or business questions with hand-wavy prose, **
 - Multi-Stock Tradeoff Scorecard, 1-Click Red-Team Critic Fix (+1 Slider) & AST Causal Loop Graph: [`assets/screenshots/04-critic-and-causal-graph.png`](assets/screenshots/04-critic-and-causal-graph.png)
 - Zero-Key Live Synthesis (`openai/gpt-oss-120b`, `5.0s`) on Public HF Space via Cloudflare Worker: [`assets/screenshots/05-live-zero-key-compiled.png`](assets/screenshots/05-live-zero-key-compiled.png)
 - 1-Click Honest Domain Guardrail (Discrete Chess Puzzle Refusal): [`assets/screenshots/06-guardrail-refusal.png`](assets/screenshots/06-guardrail-refusal.png)
-- Live-Imported 10-Case AI Benchmark Modal (`9/10`, `22/22` Vitest tests): [`assets/screenshots/07-benchmark-modal.png`](assets/screenshots/07-benchmark-modal.png)
+- Live-Imported 10-Case AI Benchmark Modal: [`assets/screenshots/07-benchmark-modal.png`](assets/screenshots/07-benchmark-modal.png)
 - Mobile Responsive Layout (`390×844`, `0px` overflow): [`assets/screenshots/08-mobile-390.png`](assets/screenshots/08-mobile-390.png)
 
 ---
@@ -44,7 +43,7 @@ npm install
 # Optional for live local synthesis (or point VITE_API_BASE to the Cloudflare Worker):
 # Copy .env.example to .env and set GROQ_API_KEY=...
 
-npm test          # 25 unit, security, cycle-verifier, optimizer, Worker CORS & RK4 tests
+npm test          # 26 Vitest tests covering security, verification, optimization, CORS & RK4 behavior
 npm run build     # TypeScript strict check + Vite production bundle (dist/)
 npm start         # Auto-loads local .env (if present) and serves API + built SPA on http://127.0.0.1:7860
 node tests/verify_live_browser.mjs  # Reproducible headless Chrome CDP browser smoke check
@@ -64,6 +63,8 @@ Run the reproducible 10-case stratified live AI evaluation benchmark:
 GROQ_API_KEY=... npm run eval
 ```
 
+For the shortest reviewer-facing summary of the checks, archived live run, and known limits, see [`docs/PORTFOLIO_EVIDENCE.md`](docs/PORTFOLIO_EVIDENCE.md).
+
 ---
 
 ## Repository Structure
@@ -74,7 +75,7 @@ GROQ_API_KEY=... npm run eval
 | `src/shared/` | `presets.ts` (4 curated flagship worlds) + `liveShowcase.ts` (2 unedited recorded AI runs with verified loops & patches) |
 | `src/server/` | Edge-safe core Hono API (`api.ts`, `providers.ts`, `prompts.ts`), Node server (`index.ts`), and Cloudflare Worker entry (`worker.ts`) |
 | `src/frontend/` | Editorial-scientific React 19 workbench with SVG forecast/graph visualizations, browser optimizer, and WCAG 2.2 AA accessibility |
-| `tests/` | 25 Vitest tests (`engine.test.ts`, `server.test.ts`) + reproducible headless Chrome CDP smoke check (`verify_live_browser.mjs`) |
+| `tests/` | 26 Vitest tests (`engine.test.ts`, `server.test.ts`, `evidence.test.ts`) + reproducible headless Chrome CDP smoke check (`verify_live_browser.mjs`) |
 | `evals/` | 10-case stratified live AI evaluation harness + archived progression (`v2_baseline`, `v3`, `v4`, `latest_results.json`) |
 | `docs/` | Competition brief, engineering build log (`BUILD_LOG.md`), evaluation & failure analysis (`EVALUATION.md`), architecture spec |
 

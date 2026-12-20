@@ -6,6 +6,16 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      api_base:
+        description: "Reachable CausalForge API base URL for the live health and CORS probe"
+        required: true
+        type: string
+      demo_origin:
+        description: "Origin allowed to call the API"
+        required: false
+        default: https://rzo0to99-causalforge.static.hf.space
+        type: string
 
 permissions:
   contents: read
@@ -31,8 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     env:
-      API_BASE: https://causalforge-api.ramzi-alashmali-0.workers.dev
-      DEMO_ORIGIN: https://rzo0to99-causalforge.static.hf.space
+      API_BASE: ${{ inputs.api_base }}
+      DEMO_ORIGIN: ${{ inputs.demo_origin }}
     steps:
       - name: Check health and browser preflight
         run: |
