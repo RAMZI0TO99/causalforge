@@ -13,7 +13,7 @@ npm run build
 npm audit --omit=dev
 ```
 
-The verified local result on 20 December 2026 was 25 passing Vitest tests and a successful production build. The production dependency audit reported zero vulnerabilities. The full development dependency audit reported three advisories through the pinned Vitest 3.2.7 toolchain. Updating Vitest requires a major-version compatibility check and is tracked separately from the application behavior.
+The verified local result on 20 December 2026 was 26 passing Vitest tests and a successful production build. The suite also checks that the archived benchmark summary agrees with its individual case rows. The production dependency audit reported zero vulnerabilities. The full development dependency audit reported three advisories through the pinned Vitest 3.2.7 toolchain. Updating Vitest requires a major-version compatibility check and is tracked separately from the application behavior.
 
 ## Archived live evaluation
 

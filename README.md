@@ -43,7 +43,7 @@ npm install
 # Optional for live local synthesis (or point VITE_API_BASE to the Cloudflare Worker):
 # Copy .env.example to .env and set GROQ_API_KEY=...
 
-npm test          # 25 Vitest tests covering security, verification, optimization, CORS & RK4 behavior
+npm test          # 26 Vitest tests covering security, verification, optimization, CORS & RK4 behavior
 npm run build     # TypeScript strict check + Vite production bundle (dist/)
 npm start         # Auto-loads local .env (if present) and serves API + built SPA on http://127.0.0.1:7860
 node tests/verify_live_browser.mjs  # Reproducible headless Chrome CDP browser smoke check
@@ -75,7 +75,7 @@ For the shortest reviewer-facing summary of the checks, archived live run, and k
 | `src/shared/` | `presets.ts` (4 curated flagship worlds) + `liveShowcase.ts` (2 unedited recorded AI runs with verified loops & patches) |
 | `src/server/` | Edge-safe core Hono API (`api.ts`, `providers.ts`, `prompts.ts`), Node server (`index.ts`), and Cloudflare Worker entry (`worker.ts`) |
 | `src/frontend/` | Editorial-scientific React 19 workbench with SVG forecast/graph visualizations, browser optimizer, and WCAG 2.2 AA accessibility |
-| `tests/` | 25 Vitest tests (`engine.test.ts`, `server.test.ts`) + reproducible headless Chrome CDP smoke check (`verify_live_browser.mjs`) |
+| `tests/` | 26 Vitest tests (`engine.test.ts`, `server.test.ts`, `evidence.test.ts`) + reproducible headless Chrome CDP smoke check (`verify_live_browser.mjs`) |
 | `evals/` | 10-case stratified live AI evaluation harness + archived progression (`v2_baseline`, `v3`, `v4`, `latest_results.json`) |
 | `docs/` | Competition brief, engineering build log (`BUILD_LOG.md`), evaluation & failure analysis (`EVALUATION.md`), architecture spec |
 
