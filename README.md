@@ -1,5 +1,7 @@
 # CausalForge — Neuro-Symbolic Counterfactual System Simulator
 
+[![CI](https://github.com/RAMZI0TO99/causalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/RAMZI0TO99/causalforge/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/RAMZI0TO99/causalforge)](https://github.com/RAMZI0TO99/causalforge/releases) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > **AI OpenBuild (Devpost)** — Turn plain-English real-world scenarios into live, mathematically verified what-if simulations in seconds.
 >
 > **Live Zero-Key Interactive Demo:** https://rzo0to99-causalforge.static.hf.space/  

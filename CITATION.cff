@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use CausalForge, please cite this release."
+title: "CausalForge"
+version: "1.1.0"
+date-released: 2026-12-20
+authors:
+  - family-names: Alashmali
+    given-names: Ramzi
+repository-code: "https://github.com/RAMZI0TO99/causalforge"
+url: "https://rzo0to99-causalforge.static.hf.space/"
+abstract: "A neuro-symbolic system-dynamics workbench that turns plain-language scenarios into verified ODEs, causal graphs, and interactive what-if simulations."
+keywords:
+  - causal inference
+  - system dynamics
+  - simulation
+  - TypeScript
